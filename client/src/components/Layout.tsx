@@ -53,6 +53,8 @@
  *   changing assumptions here.
  * - `./CommandPalette` — repository-local contract consumed by this module; review its exports
  *   before changing assumptions here.
+ * - `./DashboardTokenPrompt` — repository-local contract consumed by this module; review its
+ *   exports before changing assumptions here.
  * - `./PaletteActionProvider` — repository-local contract consumed by this module; review its
  *   exports before changing assumptions here.
  * - `./Sidebar` — repository-local contract consumed by this module; review its exports before
@@ -217,6 +219,7 @@ import { UpdateNotifier } from "./UpdateNotifier";
 import { CommandPalette } from "./CommandPalette";
 import { Tabby } from "./Tabby/Tabby";
 import { ActionToast } from "./ActionToast";
+import { DashboardTokenPrompt } from "./DashboardTokenPrompt";
 import { PaletteActionProvider, usePaletteAction } from "./PaletteActionProvider";
 
 /** Props for {@link Layout}. */
@@ -278,6 +281,7 @@ export function Layout({ wsConnected }: LayoutProps) {
         <UpdateNotifier />
         <CommandPalette />
         <ActionToast />
+        <DashboardTokenPrompt />
         <Tabby />
         <Sidebar wsConnected={wsConnected} collapsed={collapsed} onToggle={toggle} />
         <main

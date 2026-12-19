@@ -658,6 +658,8 @@ To try a local subpath, add `DASHBOARD_BASE_URL=/dashboard` to the repository-ro
 > [!IMPORTANT]
 > The server is loopback-only by default. LAN access requires `DASHBOARD_HOST`, `DASHBOARD_TOKEN`, and matching `DASHBOARD_ALLOWED_HOSTS` values. See [`.env.example`](./.env.example) and [the security policy](./.github/SECURITY.md).
 
+When `DASHBOARD_TOKEN` is set, the dashboard opens a **Dashboard token required** dialog on the first rejected request; the token is saved in that browser's `localStorage` and the page reloads. A `#token=<value>` URL fragment is accepted the same way and removed from the address bar (the VS Code extension uses it), so the token never reaches server or proxy logs.
+
 Git clones periodically fetch the canonical remote and compare its default branch with the current checkout. When behind, the terminal and UI show the exact manual update command. CCAM never pulls or restarts itself.
 
 ---
@@ -1614,6 +1616,10 @@ The **Claude Code Agent Monitor** is available as a first-class VS Code extensio
 2. Install the Marketplace extension or package it yourself using `vsce package`.
 3. Ensure your local dashboard server is running (`npm run dev`).
 4. Click the **Radar icon** in the VS Code Activity Bar to get started.
+
+#### Remote dashboard
+
+Set `claudeCodeAgentMonitor.serverUrl` in the VS Code settings (for example `https://agent-monitor.example.com`) and run **Claude Code: Set Dashboard Token**; the token is kept in VS Code SecretStorage. The sidebar, status bar, and dashboard tab then use that server instead of the local ports 5173 / 4820. Leave the setting empty to keep the local behavior.
 
 For detailed developer configuration, see the [.vscode](./.vscode) and [vscode-extension](./vscode-extension) directories.
 

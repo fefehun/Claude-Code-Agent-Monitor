@@ -660,6 +660,8 @@ flowchart LR
 > [!IMPORTANT]
 > 服务器默认仅绑定 loopback。LAN 访问需要 `DASHBOARD_HOST`、`DASHBOARD_TOKEN` 和匹配的 `DASHBOARD_ALLOWED_HOSTS` 值。参见 [`.env.example`](./.env.example) 和[安全策略](./.github/SECURITY.md)。
 
+设置 `DASHBOARD_TOKEN` 后，仪表盘会在第一次请求被拒绝时打开 **Dashboard token required** 对话框；令牌保存在该浏览器的 `localStorage` 中，随后页面重新加载。`#token=<value>` URL 片段也会以同样方式被接受并从地址栏中移除（VS Code 扩展使用此方式），因此令牌不会出现在服务器或代理日志中。
+
 Git clone 会定期拉取规范远程，并将其默认分支与当前检出比较。落后时，终端和 UI 会显示准确的手动更新命令。CCAM 从不自行拉取或重启。
 ---
 
@@ -1613,6 +1615,10 @@ Dashboard 为实时会话活动提供**轻柔的音频反馈**，即使放在副
 2. 从 Marketplace 安装或使用 `vsce package` 自行打包安装。
 3. 确保本地 Dashboard 服务器正在运行（`npm run dev`）。
 4. 点击 VS Code Activity Bar 中的 **雷达图标** 即可开始使用。
+
+#### 远程仪表盘
+
+在 VS Code 设置中填写 `claudeCodeAgentMonitor.serverUrl`（例如 `https://agent-monitor.example.com`），然后运行 **Claude Code: Set Dashboard Token**；令牌保存在 VS Code SecretStorage 中。之后侧边栏、状态栏和仪表盘标签页都会使用该服务器，而不是本地端口 5173 / 4820。将该设置留空即保持本地行为。
 
 有关详细的开发人员配置，请参阅 [.vscode](./.vscode) 和 [vscode-extension](./vscode-extension) 目录。
 

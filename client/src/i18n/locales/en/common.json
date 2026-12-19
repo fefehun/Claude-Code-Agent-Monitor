@@ -187,5 +187,14 @@
     }
   },
   "examples": "Examples",
-  "help": "Help"
+  "help": "Help",
+  "dashboardToken": {
+    "title": "Dashboard token required",
+    "description": "This dashboard is protected with DASHBOARD_TOKEN. Paste the token to continue.",
+    "rejected": "The saved token was rejected. Paste the current dashboard token.",
+    "label": "Dashboard token",
+    "placeholder": "Paste token",
+    "storageNote": "The token is stored only in this browser. The page reloads after saving.",
+    "save": "Save and reload"
+  }
 }

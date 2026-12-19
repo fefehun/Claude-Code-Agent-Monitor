@@ -1,7 +1,9 @@
 /**
  * @file Main extension file for Claude Code Agent Monitor VSCode extension
  * Sets up the extension, registers commands, and manages the status bar item.
- * Implements a dynamic dashboard view that checks for active servers on ports 5173 and 4820.
+ * Implements a dynamic dashboard view that checks for active servers on ports 5173 and 4820,
+ * or, when `claudeCodeAgentMonitor.serverUrl` is set, embeds that remote dashboard and sends
+ * the dashboard token stored in VS Code SecretStorage.
  * Provides real-time status updates in the sidebar and status bar with background polling.
  *
  * @author Son Nguyen <hoangson091104@gmail.com>
@@ -11,14 +13,26 @@ const vscode = require("vscode");
 const http = require("http");
 const { DashboardWebviewProvider } = require("./sidebar");
 const { basePath } = require("./base-url");
+const {
+  SETTINGS_SECTION,
+  TOKEN_SECRET_KEY,
+  configuredServerUrl,
+  dashboardUrl,
+  getJson,
+  isReachable,
+  requestTarget,
+  resolveTarget,
+} = require("./connection");
 
 let statusBarItem;
 let outputChannel;
+let extensionContext;
 
 function activate(context) {
   outputChannel = vscode.window.createOutputChannel("Claude Code Monitor");
   outputChannel.appendLine("[activate] " + new Date().toISOString());
   context.subscriptions.push(outputChannel);
+  extensionContext = context;
 
   const statusProvider = new DashboardWebviewProvider(context, outputChannel);
   context.subscriptions.push(
@@ -47,6 +61,18 @@ function activate(context) {
       );
 
       const updateWebview = async () => {
+        let suffix = "";
+        if (target) {
+          suffix = target.includes("-") ? `/sessions/${target}` : `/${target}`;
+        }
+        if (configuredServerUrl(vscode)) {
+          const remote = await resolveTarget(vscode, context);
+          panel.webview.html = (await isReachable(remote))
+            ? getDashboardHtml(dashboardUrl(remote, suffix || "/"), remote.label, suffix)
+            : getErrorHtml(remote.baseUrl);
+          return;
+        }
+
         const ports = [5173, 4820];
         let activePort = null;
         for (const port of ports) {
@@ -57,11 +83,11 @@ function activate(context) {
         }
 
         if (activePort) {
-          let suffix = "";
-          if (target) {
-            suffix = target.includes("-") ? `/sessions/${target}` : `/${target}`;
-          }
-          panel.webview.html = getDashboardHtml(activePort, suffix);
+          panel.webview.html = getDashboardHtml(
+            `http://localhost:${activePort}${basePath()}${suffix || "/"}`,
+            `localhost:${activePort}`,
+            suffix
+          );
         } else {
           panel.webview.html = getErrorHtml();
         }
@@ -77,6 +103,12 @@ function activate(context) {
   let openInBrowser = vscode.commands.registerCommand(
     "claude-code-agent-monitor.openInBrowser",
     async () => {
+      const remoteUrl = configuredServerUrl(vscode);
+      if (remoteUrl) {
+        // The token is not put in the browser URL; the dashboard asks for it once.
+        vscode.env.openExternal(vscode.Uri.parse(`${remoteUrl}/`));
+        return;
+      }
       const isDevUp = await checkPort(5173);
       const url = `${isDevUp ? "http://localhost:5173" : "http://localhost:4820"}${basePath()}/`;
       vscode.env.openExternal(vscode.Uri.parse(url));
@@ -100,7 +132,12 @@ function activate(context) {
         "Yes"
       ) {
         try {
-          const res = await request("DELETE", 4820, "/api/sessions");
+          const res = configuredServerUrl(vscode)
+            ? await requestTarget(await resolveTarget(vscode, context), "/api/sessions", {
+                method: "DELETE",
+                timeout: 10000,
+              }).then((r) => ({ statusCode: r.status }))
+            : await request("DELETE", 4820, "/api/sessions");
           if (res.statusCode === 200) {
             statusProvider.refresh();
             updateStatusBar();
@@ -113,13 +150,62 @@ function activate(context) {
     }
   );
 
-  context.subscriptions.push(openDashboard, openInBrowser, refreshStatus, clearHistory);
+  let setToken = vscode.commands.registerCommand(
+    "claude-code-agent-monitor.setDashboardToken",
+    async () => {
+      const value = await vscode.window.showInputBox({
+        title: "Dashboard token",
+        prompt: "DASHBOARD_TOKEN of the remote dashboard (stored in VS Code SecretStorage)",
+        password: true,
+        ignoreFocusOut: true,
+      });
+      if (value === undefined) return;
+      if (value.trim()) {
+        await context.secrets.store(TOKEN_SECRET_KEY, value.trim());
+        vscode.window.showInformationMessage("Dashboard token saved.");
+      } else {
+        await context.secrets.delete(TOKEN_SECRET_KEY);
+        vscode.window.showInformationMessage("Dashboard token removed.");
+      }
+      statusProvider.refresh();
+      updateStatusBar();
+    }
+  );
+
+  let clearToken = vscode.commands.registerCommand(
+    "claude-code-agent-monitor.clearDashboardToken",
+    async () => {
+      await context.secrets.delete(TOKEN_SECRET_KEY);
+      vscode.window.showInformationMessage("Dashboard token removed.");
+      statusProvider.refresh();
+      updateStatusBar();
+    }
+  );
+
+  const configWatcher = vscode.workspace.onDidChangeConfiguration((e) => {
+    if (!e.affectsConfiguration(SETTINGS_SECTION)) return;
+    statusProvider.refresh();
+    updateStatusBar();
+  });
+
+  context.subscriptions.push(
+    openDashboard,
+    openInBrowser,
+    refreshStatus,
+    clearHistory,
+    setToken,
+    clearToken,
+    configWatcher
+  );
   context.subscriptions.push({ dispose: () => clearInterval(statusInterval) });
 }
 
 async function updateStatusBar() {
   try {
-    const stats = await fetchJson(4820, "/api/stats");
+    const stats =
+      configuredServerUrl(vscode) && extensionContext
+        ? await getJson(await resolveTarget(vscode, extensionContext), "/api/stats", 3000)
+        : await fetchJson(4820, "/api/stats");
     if (stats) {
       statusBarItem.text = `$(pulse) Claude: ${stats.sessions || 0}s | ${stats.agents || 0}a`;
       statusBarItem.show();
@@ -170,18 +256,32 @@ function request(method, port, path) {
   });
 }
 
-function getDashboardHtml(port, suffix) {
+function escapeHtml(value) {
+  return String(value)
+    .replace(/&/g, "&amp;")
+    .replace(/"/g, "&quot;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+function getDashboardHtml(src, label, suffix) {
   return `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">
     <style>body,html{margin:0;padding:0;height:100%;width:100%;overflow:hidden;background:#0f111a;}
     iframe{border:none;height:calc(100% - 30px);width:100%;}
     .t{height:30px;background:#1a1a2e;display:flex;align-items:center;padding:0 10px;font-size:11px;color:#888;border-bottom:1px solid #2e2e48;font-family:sans-serif;}
     .d{width:8px;height:8px;border-radius:50%;background:#10b981;margin-right:8px;box-shadow:0 0 5px #10b981;}
     .u{margin-left:auto;opacity:0.5;}</style></head>
-    <body><div class="t"><div class="d"></div>Live Dashboard: ${suffix || "/"} <div class="u">localhost:${port}</div></div>
-    <iframe src="http://localhost:${port}${basePath()}${suffix || "/"}"></iframe></body></html>`;
+    <body><div class="t"><div class="d"></div>Live Dashboard: ${escapeHtml(suffix || "/")} <div class="u">${escapeHtml(label)}</div></div>
+    <iframe src="${escapeHtml(src)}"></iframe></body></html>`;
 }
 
-function getErrorHtml() {
+function getErrorHtml(remoteUrl) {
+  const subtitle = remoteUrl
+    ? `Unable to reach the dashboard at ${escapeHtml(remoteUrl)}`
+    : "Unable to connect to the Claude Code Monitor server";
+  const troubleshooting = remoteUrl
+    ? "Check the claudeCodeAgentMonitor.serverUrl setting, that the server is running and reachable from this VS Code host, and that the dashboard token is set (Claude Code: Set Dashboard Token)."
+    : "Ensure no other services are occupying ports 5173 or 4820. If the problem persists, check the documentation.";
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -286,7 +386,7 @@ function getErrorHtml() {
                 </svg>
             </div>
             <h1>Dashboard Offline</h1>
-            <div class="subtitle">Unable to connect to the Claude Code Monitor server</div>
+            <div class="subtitle">${subtitle}</div>
         </div>
 
         <div class="main-card">
@@ -316,7 +416,7 @@ npm run setup</div>
                         </svg>
                         Troubleshooting
                     </h3>
-                    <p>Ensure no other services are occupying ports 5173 or 4820. If the problem persists, check the documentation.</p>
+                    <p>${troubleshooting}</p>
                 </div>
                 
                 <button class="btn btn-primary" onclick="acquireVsCodeApi().postMessage({command:'retry'})">

@@ -1291,8 +1291,8 @@ window.__WIKI_CONTENT_I18N = {
     "Restricted to loopback origins, so cross-origin pages can't read responses; no-Origin clients like curl still work":
       "仅限于回环来源，因此跨源页面无法读取响应；像 curl 这样的无 Origin 客户端仍然可用",
     Authentication: "身份验证",
-    "Off by default since the loopback bind is the trust boundary; set <code>DASHBOARD_TOKEN</code> to require a bearer token on every <code>/api/*</code> request and the WebSocket when exposing on a LAN.":
-      "默认关闭，因为回环绑定即是信任边界；在局域网中暴露时，可设置 <code>DASHBOARD_TOKEN</code>，以要求每个 <code>/api/*</code> 请求和 WebSocket 都提供 bearer 令牌。",
+    "Off by default since the loopback bind is the trust boundary; set <code>DASHBOARD_TOKEN</code> to require a bearer token on every <code>/api/*</code> request and the WebSocket when exposing on a LAN. The dashboard then asks for the token once and keeps it in that browser; the VS Code extension reaches a remote dashboard through <code>claudeCodeAgentMonitor.serverUrl</code>.":
+      "默认关闭，因为回环绑定即是信任边界；在局域网中暴露时，可设置 <code>DASHBOARD_TOKEN</code>，以要求每个 <code>/api/*</code> 请求和 WebSocket 都提供 bearer 令牌。 随后仪表盘会提示输入一次令牌并保存在该浏览器中；VS Code 扩展通过 <code>claudeCodeAgentMonitor.serverUrl</code> 连接远程仪表盘。",
     Secrets: "密钥",
     "No API keys, tokens, or credentials stored or transmitted anywhere":
       "不在任何地方存储或传输 API 密钥、令牌或凭据",
@@ -2821,8 +2821,8 @@ window.__WIKI_CONTENT_I18N = {
     "Restricted to loopback origins, so cross-origin pages can't read responses; no-Origin clients like curl still work":
       "Giới hạn ở các nguồn loopback, nên các trang khác nguồn không thể đọc phản hồi; các client không có Origin như curl vẫn hoạt động",
     Authentication: "Xác thực",
-    "Off by default since the loopback bind is the trust boundary; set <code>DASHBOARD_TOKEN</code> to require a bearer token on every <code>/api/*</code> request and the WebSocket when exposing on a LAN.":
-      "Tắt theo mặc định vì việc liên kết loopback chính là ranh giới tin cậy; đặt <code>DASHBOARD_TOKEN</code> để yêu cầu một bearer token trên mọi yêu cầu <code>/api/*</code> và WebSocket khi để lộ trên mạng LAN.",
+    "Off by default since the loopback bind is the trust boundary; set <code>DASHBOARD_TOKEN</code> to require a bearer token on every <code>/api/*</code> request and the WebSocket when exposing on a LAN. The dashboard then asks for the token once and keeps it in that browser; the VS Code extension reaches a remote dashboard through <code>claudeCodeAgentMonitor.serverUrl</code>.":
+      "Tắt theo mặc định vì việc liên kết loopback chính là ranh giới tin cậy; đặt <code>DASHBOARD_TOKEN</code> để yêu cầu một bearer token trên mọi yêu cầu <code>/api/*</code> và WebSocket khi để lộ trên mạng LAN. Khi đó bảng điều khiển sẽ hỏi token một lần và lưu trong trình duyệt đó; tiện ích VS Code kết nối tới bảng điều khiển từ xa qua <code>claudeCodeAgentMonitor.serverUrl</code>.",
     Secrets: "Bí mật (secrets)",
     "No API keys, tokens, or credentials stored or transmitted anywhere":
       "Không lưu trữ hoặc truyền API key, token hay thông tin xác thực ở bất cứ đâu",
@@ -4321,8 +4321,8 @@ window.__WIKI_CONTENT_I18N = {
     "Restricted to loopback origins, so cross-origin pages can't read responses; no-Origin clients like curl still work":
       "루프백 출처로 제한되어 있어 교차 출처 페이지는 응답을 읽을 수 없습니다. curl처럼 Origin이 없는 클라이언트는 계속 동작합니다",
     Authentication: "인증",
-    "Off by default since the loopback bind is the trust boundary; set <code>DASHBOARD_TOKEN</code> to require a bearer token on every <code>/api/*</code> request and the WebSocket when exposing on a LAN.":
-      "루프백 바인딩 자체가 신뢰 경계이므로 기본적으로 비활성화되어 있습니다. LAN에 노출할 때는 <code>DASHBOARD_TOKEN</code>을 설정하여 모든 <code>/api/*</code> 요청과 WebSocket에 bearer 토큰을 요구하도록 하십시오.",
+    "Off by default since the loopback bind is the trust boundary; set <code>DASHBOARD_TOKEN</code> to require a bearer token on every <code>/api/*</code> request and the WebSocket when exposing on a LAN. The dashboard then asks for the token once and keeps it in that browser; the VS Code extension reaches a remote dashboard through <code>claudeCodeAgentMonitor.serverUrl</code>.":
+      "루프백 바인딩 자체가 신뢰 경계이므로 기본적으로 비활성화되어 있습니다. LAN에 노출할 때는 <code>DASHBOARD_TOKEN</code>을 설정하여 모든 <code>/api/*</code> 요청과 WebSocket에 bearer 토큰을 요구하도록 하십시오. 그러면 대시보드가 토큰을 한 번 요청하고 해당 브라우저에 저장합니다. VS Code 확장은 <code>claudeCodeAgentMonitor.serverUrl</code>을 통해 원격 대시보드에 연결합니다.",
     Secrets: "비밀 정보",
     "No API keys, tokens, or credentials stored or transmitted anywhere":
       "API 키, 토큰, 자격 증명이 어디에도 저장되거나 전송되지 않음",
@@ -5838,8 +5838,8 @@ window.__WIKI_CONTENT_I18N = {
     "Restricted to loopback origins, so cross-origin pages can't read responses; no-Origin clients like curl still work":
       "Restringido a orígenes de retroceso, por lo que las páginas de origen cruzado no pueden leer las respuestas; los clientes sin origen como curl todavía funcionan",
     Authentication: "autentificación",
-    "Off by default since the loopback bind is the trust boundary; set <code>DASHBOARD_TOKEN</code> to require a bearer token on every <code>/api/*</code> request and the WebSocket when exposing on a LAN.":
-      "Desactivado por defecto ya que el enlace de retroceso es el límite de confianza; establecer <code>DASHBOARD_TOKEN</code> Para requerir un token portador en cada <code>/api/*</code> Solicitud y el WebSocket cuando se expone en una LAN.",
+    "Off by default since the loopback bind is the trust boundary; set <code>DASHBOARD_TOKEN</code> to require a bearer token on every <code>/api/*</code> request and the WebSocket when exposing on a LAN. The dashboard then asks for the token once and keeps it in that browser; the VS Code extension reaches a remote dashboard through <code>claudeCodeAgentMonitor.serverUrl</code>.":
+      "Desactivado por defecto ya que el enlace de retroceso es el límite de confianza; establecer <code>DASHBOARD_TOKEN</code> Para requerir un token portador en cada <code>/api/*</code> Solicitud y el WebSocket cuando se expone en una LAN. El panel pide entonces el token una sola vez y lo guarda en ese navegador; la extensión de VS Code se conecta a un panel remoto mediante <code>claudeCodeAgentMonitor.serverUrl</code>.",
     Secrets: "Secretos",
     "No API keys, tokens, or credentials stored or transmitted anywhere":
       "No se almacenan ni transmiten claves API, tokens ni credenciales en ningún lugar.",

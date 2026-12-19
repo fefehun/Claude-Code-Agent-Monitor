@@ -187,5 +187,14 @@
     }
   },
   "examples": "示例",
-  "help": "帮助"
+  "help": "帮助",
+  "dashboardToken": {
+    "title": "需要仪表盘令牌",
+    "description": "此仪表盘受 DASHBOARD_TOKEN 保护。请粘贴令牌以继续。",
+    "rejected": "已保存的令牌被拒绝。请粘贴当前的仪表盘令牌。",
+    "label": "仪表盘令牌",
+    "placeholder": "粘贴令牌",
+    "storageNote": "令牌仅保存在此浏览器中。保存后页面将重新加载。",
+    "save": "保存并重新加载"
+  }
 }

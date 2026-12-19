@@ -187,5 +187,14 @@
     }
   },
   "examples": "Ví dụ",
-  "help": "Trợ giúp"
+  "help": "Trợ giúp",
+  "dashboardToken": {
+    "title": "Cần token bảng điều khiển",
+    "description": "Bảng điều khiển này được bảo vệ bằng DASHBOARD_TOKEN. Dán token để tiếp tục.",
+    "rejected": "Token đã lưu bị từ chối. Hãy dán token bảng điều khiển hiện tại.",
+    "label": "Token bảng điều khiển",
+    "placeholder": "Dán token",
+    "storageNote": "Token chỉ được lưu trong trình duyệt này. Trang sẽ tải lại sau khi lưu.",
+    "save": "Lưu và tải lại"
+  }
 }

@@ -6,7 +6,9 @@
  * Replaces the previous flat TreeDataProvider with a styled WebviewView that
  * pushes JSON snapshots from background polling and receives action messages
  * (open dashboard, open session, refresh, browser, clear history) back from
- * the webview UI.
+ * the webview UI. Polls the local server on ports 4820 / 5173, or the remote
+ * dashboard configured in `claudeCodeAgentMonitor.serverUrl` (with the token
+ * from SecretStorage).
  *
  * @author Son Nguyen <hoangson091104@gmail.com>
  */
@@ -14,6 +16,7 @@
 const vscode = require("vscode");
 const http = require("http");
 const { basePath } = require("./base-url");
+const { configuredServerUrl, getJson, isReachable, resolveTarget } = require("./connection");
 
 const POLL_INTERVAL_MS = 5000;
 const SPARK_HISTORY = 20;
@@ -123,6 +126,8 @@ class DashboardWebviewProvider {
     const snapshot = {
       status: this.status,
       port: d.port || null,
+      endpoint: d.endpoint || null,
+      authError: !!d.authError,
       stats: {
         ws: (d.stats && d.stats.ws_connections) || 0,
         sessions: (d.stats && d.stats.total_sessions) || 0,
@@ -173,6 +178,11 @@ class DashboardWebviewProvider {
   async fetchAll() {
     if (this._fetching) return this._fetching;
     this._fetching = (async () => {
+      if (configuredServerUrl(vscode)) {
+        await this.fetchRemote();
+        return;
+      }
+      this.data.endpoint = null;
       const ports = [4820, 5173];
       let foundActive = false;
 
@@ -232,6 +242,43 @@ class DashboardWebviewProvider {
         cost: (this.data.analytics && this.data.analytics.total_cost) || 0,
       },
     });
+  }
+
+  /**
+   * Remote mode: poll the configured dashboard with the stored token. A 401
+   * keeps the backend "Online" but flags `authError` so the sidebar can tell
+   * the user to set the dashboard token.
+   */
+  async fetchRemote() {
+    const target = await resolveTarget(vscode, this.context);
+    const up = await isReachable(target);
+    this.log("ping " + target.baseUrl + " => " + up);
+    if (!up) {
+      this.status = "Offline";
+      this.data = { endpoint: target.label };
+      return;
+    }
+    this.status = "Online";
+    this.data.endpoint = target.label;
+    this.data.authError = false;
+    try {
+      this.data.stats = await getJson(target, "/api/stats", 5000);
+      this.data.analytics = await getJson(target, "/api/analytics", 5000);
+      const sess = await getJson(target, "/api/sessions?limit=12", 5000);
+      this.data.sessions = Array.isArray(sess)
+        ? sess
+        : (sess && (sess.sessions || sess.rows || sess.data)) || [];
+      if (!Array.isArray(this.data.sessions)) this.data.sessions = [];
+      this.log("fetched remote stats+analytics+sessions ok");
+    } catch (e) {
+      if (e && e.status === 401) {
+        this.data.authError = true;
+        this.data.stats = null;
+        this.data.analytics = null;
+        this.data.sessions = [];
+      }
+      this.log("remote fetch error: " + (e && e.message ? e.message : e));
+    }
   }
 
   ping(p) {
@@ -724,9 +771,13 @@ try {
     const pill = $('pill');
     pill.classList.toggle('off', !isOn);
     $('pill-text').textContent = isOn ? 'Online' : 'Offline';
-    $('hero-sub').textContent = isOn
-      ? ('localhost:' + (s.port || '4820') + ' · live')
-      : 'No backend detected on 4820 / 5173';
+    $('hero-sub').textContent = s.endpoint
+      ? (isOn
+          ? (s.endpoint + (s.authError ? ' · token required (Claude Code: Set Dashboard Token)' : ' · live'))
+          : ('No backend reachable at ' + s.endpoint))
+      : (isOn
+          ? ('localhost:' + (s.port || '4820') + ' · live')
+          : 'No backend detected on 4820 / 5173');
     if (isOn) renderOnline(s); else renderOffline();
   };
 

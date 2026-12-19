@@ -89,39 +89,38 @@
  * `eventBus` / `useWebSocket` layer. A typical page therefore does an initial REST `list` /`get`
  * through this module to hydrate, then listens on the socket for incremental changes. The two
  * mechanisms are complementary; neither replaces the other. ## Conventions shared by (almost) every
- * call - **Base path.** All paths passed to {@link request} are relative to {@link BASE} ("/api").
- * The Vite dev server proxies "/api" to the Express port in development, and in production the same
- * origin serves both the built client and the API, so a relative base works in both modes. -
- * **Auth.** When the operator has locked the server down with a `DASHBOARD_TOKEN` , the token is
- * attached to every request as the `x-dashboard-token` header. In the default zero-config loopback
- * setup there is no token and the header is omitted. See {@link dashboardToken}. - **JSON in/out.**
- * Requests default to `Content-Type: application/json` ; bodies are hand-serialized with
- * `JSON.stringify` at each call site (so the caller controls the exact shape) and responses are
- * parsed with `res.json()` and returned as the method's generic `T` . - **Errors.** Non-2xx
- * responses are converted into a thrown `Error` by {@link request}; the message is the server's
- * structured `error.message` when present, otherwise `HTTP <status>` . Callers get a rejected
- * promise they can surface in a toast / error boundary; they never see the raw `Response` . -
- * **Pagination.** List endpoints accept `limit` /`offset` and echo them back alongside a `total` .
- * Transcript reading is the exception: it paginates by JSONL line number (`after`/`before`) because
- * the underlying file grows live and numeric offsets would drift (see {@link
- * api.sessions.transcript}). - **Timezone bucketing.** Endpoints that group data by day (`stats`,
- * `analytics` , `pricing.cost` ) send the browser's `getTimezoneOffset()` as `tz_offset` so "today"
- * and per-day rollups line up with the *viewer's* local midnight instead of the server's clock/UTC.
- * - **Query-string building.** Optional filters are assembled with `URLSearchParams` and only
- * appended when at least one value is present, so a filter-less call hits a clean, cache-friendly
- * URL. ## Two deliberate escapes from {@link request} A couple of operations cannot use the shared
- * JSON wrapper and open-code their own `fetch` : 1. {@link api.import.upload} sends
- * `multipart/form-data` (a `FormData` body), which must *not* carry the JSON `Content-Type` header,
- * so it calls `fetch` directly. 2. {@link api.settings.exportData} returns a *URL string* rather
- * than performing a fetch, because the DB export is consumed as an `<a href download>` navigation,
- * not an XHR. ## Shape of the exports The bulk of the module is the {@link api} object: a nested,
- * resource-grouped map of endpoint functions whose grouping mirrors the `server/routes/*.js` file
- * layout (sessions, agents, events, analytics, settings, workflows, pricing, import, cc-config,
- * run, alerts, webhooks). The remainder of the file is the set of exported TypeScript `interface`
- * /`type` declarations describing the request bodies and response payloads that are *specific to
- * this client* (many response DTOs are imported from `./types` ; the ones declared here are the
- * client-only ones, e.g. the CC-config explorer shapes, the Run-page process handles, and the
- * import-result shape).
+ * call - **Base path.** All paths passed to {@link request} are relative to {@link BASE}, which
+ * combines Vite's configured `BASE_URL` with `/api` . The dev proxy and production server share the
+ * same optional `DASHBOARD_BASE_URL` path prefix. - **Auth.** When the operator has locked the
+ * server down with a `DASHBOARD_TOKEN` , the token is attached to every request as the
+ * `x-dashboard-token` header. In the default zero-config loopback setup there is no token and the
+ * header is omitted. See {@link dashboardToken}. - **JSON in/out.** Requests default to
+ * `Content-Type: application/json` ; bodies are hand-serialized with `JSON.stringify` at each call
+ * site (so the caller controls the exact shape) and responses are parsed with `res.json()` and
+ * returned as the method's generic `T` . - **Errors.** Non-2xx responses are converted into a
+ * thrown `Error` by {@link request}; the message is the server's structured `error.message` when
+ * present, otherwise `HTTP <status>` . Callers get a rejected promise they can surface in a toast /
+ * error boundary; they never see the raw `Response` . - **Pagination.** List endpoints accept
+ * `limit` /`offset` and echo them back alongside a `total` . Transcript reading is the exception:
+ * it paginates by JSONL line number (`after`/`before`) because the underlying file grows live and
+ * numeric offsets would drift (see {@link api.sessions.transcript}). - **Timezone bucketing.**
+ * Endpoints that group data by day (`stats`, `analytics` , `pricing.cost` ) send the browser's
+ * `getTimezoneOffset()` as `tz_offset` so "today" and per-day rollups line up with the *viewer's*
+ * local midnight instead of the server's clock/UTC. - **Query-string building.** Optional filters
+ * are assembled with `URLSearchParams` and only appended when at least one value is present, so a
+ * filter-less call hits a clean, cache-friendly URL. ## Two deliberate escapes from {@link request}
+ * A couple of operations cannot use the shared JSON wrapper and open-code their own `fetch` : 1.
+ * {@link api.import.upload} sends `multipart/form-data` (a `FormData` body), which must *not* carry
+ * the JSON `Content-Type` header, so it calls `fetch` directly. 2. {@link api.settings.exportData}
+ * returns a *URL string* rather than performing a fetch, because the DB export is consumed as an
+ * `<a href download>` navigation, not an XHR. ## Shape of the exports The bulk of the module is the
+ * {@link api} object: a nested, resource-grouped map of endpoint functions whose grouping mirrors
+ * the `server/routes/*.js` file layout (sessions, agents, events, analytics, settings, workflows,
+ * pricing, import, cc-config, run, alerts, webhooks). The remainder of the file is the set of
+ * exported TypeScript `interface` /`type` declarations describing the request bodies and response
+ * payloads that are *specific to this client* (many response DTOs are imported from `./types` ; the
+ * ones declared here are the client-only ones, e.g. the CC-config explorer shapes, the Run-page
+ * process handles, and the import-result shape).
  *
  * ## Architectural boundary
  * - Provides shared typed behavior or wire contracts consumed by multiple client screens and
@@ -132,6 +131,8 @@
  *   WebSocket messages.
  *
  * ## Local dependency edges
+ * - `./baseUrl` — repository-local contract consumed by this module; review its exports before
+ *   changing assumptions here.
  * - `./dataScope` — repository-local contract consumed by this module; review its exports before
  *   changing assumptions here.
  * - `./types` — repository-local contract consumed by this module; review its exports before
@@ -140,6 +141,8 @@
  * ## Public surface
  * - `api` (variable) — exported contract; search downstream imports and tests before changing its
  *   name, shape, or timing.
+ * - `captureDashboardTokenFromUrl` (function) — exported contract; search downstream imports and
+ *   tests before changing its name, shape, or timing.
  * - `CcArtifactType` (type) — exported contract; search downstream imports and tests before
  *   changing its name, shape, or timing.
  * - `CcBackup` (interface) — exported contract; search downstream imports and tests before changing
@@ -212,6 +215,14 @@
  *   its name, shape, or timing.
  * - `CwdSuggestion` (interface) — exported contract; search downstream imports and tests before
  *   changing its name, shape, or timing.
+ * - `DASHBOARD_AUTH_REQUIRED_EVENT` (variable) — exported contract; search downstream imports and
+ *   tests before changing its name, shape, or timing.
+ * - `DASHBOARD_TOKEN_STORAGE_KEY` (variable) — exported contract; search downstream imports and
+ *   tests before changing its name, shape, or timing.
+ * - `dashboardApiUrl` (function) — exported contract; search downstream imports and tests before
+ *   changing its name, shape, or timing.
+ * - `dashboardAuthRequired` (function) — exported contract; search downstream imports and tests
+ *   before changing its name, shape, or timing.
  * - `DashboardRunHistoryItem` (interface) — exported contract; search downstream imports and tests
  *   before changing its name, shape, or timing.
  * - `dashboardToken` (function) — exported contract; search downstream imports and tests before
@@ -258,6 +269,8 @@
  *   changing its name, shape, or timing.
  * - `RunStatus` (type) — exported contract; search downstream imports and tests before changing its
  *   name, shape, or timing.
+ * - `setDashboardToken` (function) — exported contract; search downstream imports and tests before
+ *   changing its name, shape, or timing.
  * - `SnapshotPruneCandidate` (interface) — exported contract; search downstream imports and tests
  *   before changing its name, shape, or timing.
  * - `SnapshotPruneResult` (interface) — exported contract; search downstream imports and tests
@@ -272,8 +285,12 @@
  *   selection.
  * - `applyScope` (function) — top-level declaration that helps orient code review and focused test
  *   selection.
+ * - `authRequired` (variable) — top-level declaration that helps orient code review and focused
+ *   test selection.
  * - `BASE` (variable) — top-level declaration that helps orient code review and focused test
  *   selection.
+ * - `captureDashboardTokenFromUrl` (function) — top-level declaration that helps orient code review
+ *   and focused test selection.
  * - `CcArtifactType` (type) — top-level declaration that helps orient code review and focused test
  *   selection.
  * - `CcBackup` (interface) — top-level declaration that helps orient code review and focused test
@@ -346,6 +363,14 @@
  *   selection.
  * - `CwdSuggestion` (interface) — top-level declaration that helps orient code review and focused
  *   test selection.
+ * - `DASHBOARD_AUTH_REQUIRED_EVENT` (variable) — top-level declaration that helps orient code
+ *   review and focused test selection.
+ * - `DASHBOARD_TOKEN_STORAGE_KEY` (variable) — top-level declaration that helps orient code review
+ *   and focused test selection.
+ * - `dashboardApiUrl` (function) — top-level declaration that helps orient code review and focused
+ *   test selection.
+ * - `dashboardAuthRequired` (function) — top-level declaration that helps orient code review and
+ *   focused test selection.
  * - `DashboardRunHistoryItem` (interface) — top-level declaration that helps orient code review and
  *   focused test selection.
  * - `dashboardToken` (function) — top-level declaration that helps orient code review and focused
@@ -396,6 +421,10 @@
  *   test selection.
  * - `RunStatus` (type) — top-level declaration that helps orient code review and focused test
  *   selection.
+ * - `setDashboardToken` (function) — top-level declaration that helps orient code review and
+ *   focused test selection.
+ * - `signalDashboardAuthRequired` (function) — top-level declaration that helps orient code review
+ *   and focused test selection.
  * - `SnapshotPruneCandidate` (interface) — top-level declaration that helps orient code review and
  *   focused test selection.
  * - `SnapshotPruneResult` (interface) — top-level declaration that helps orient code review and
@@ -877,11 +906,83 @@ export function dashboardToken(): string | null {
     const injected = (globalThis as { __DASHBOARD_TOKEN__?: unknown }).__DASHBOARD_TOKEN__;
     if (typeof injected === "string" && injected) return injected;
     // Fall back to a token the user saved in this browser's localStorage.
-    const stored = localStorage.getItem("dashboard_token");
+    const stored = localStorage.getItem(DASHBOARD_TOKEN_STORAGE_KEY);
     return stored && stored.length > 0 ? stored : null;
   } catch {
     // Storage/global access blocked → behave as an unauthenticated loopback client.
     return null;
+  }
+}
+
+/** localStorage key holding the dashboard token a user entered in this browser. */
+export const DASHBOARD_TOKEN_STORAGE_KEY = "dashboard_token";
+
+/**
+ * Window event fired the first time the server rejects a request with
+ * `401 EUNAUTHORIZED` (missing or wrong `DASHBOARD_TOKEN`). The token prompt
+ * listens for it; {@link dashboardAuthRequired} covers listeners that mount
+ * after the first rejection.
+ */
+export const DASHBOARD_AUTH_REQUIRED_EVENT = "ccam:dashboard-auth-required";
+
+let authRequired = false;
+
+/** True once any API request has been rejected for a missing or invalid dashboard token. */
+export function dashboardAuthRequired(): boolean {
+  return authRequired;
+}
+
+/** Record a token rejection and notify listeners (only on the first rejection). */
+function signalDashboardAuthRequired(): void {
+  if (authRequired) return;
+  authRequired = true;
+  try {
+    window.dispatchEvent(new Event(DASHBOARD_AUTH_REQUIRED_EVENT));
+  } catch {
+    /* no window (tests / SSR) */
+  }
+}
+
+/**
+ * Save (trimmed) or, with an empty value / `null`, forget the dashboard token
+ * for this browser. Returns false when storage is unavailable.
+ */
+export function setDashboardToken(token: string | null): boolean {
+  try {
+    const value = (token ?? "").trim();
+    if (value) localStorage.setItem(DASHBOARD_TOKEN_STORAGE_KEY, value);
+    else localStorage.removeItem(DASHBOARD_TOKEN_STORAGE_KEY);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Accept a token handed over in the URL fragment (`#token=<value>`), as the
+ * VS Code extension does when it embeds a remote dashboard. The fragment never
+ * reaches the server or proxy logs; it is saved like a manually entered token
+ * and immediately removed from the address bar. Returns true when a token was
+ * captured.
+ */
+export function captureDashboardTokenFromUrl(): boolean {
+  try {
+    const hash = window.location.hash.replace(/^#/, "");
+    if (!hash) return false;
+    const params = new URLSearchParams(hash);
+    const token = params.get("token");
+    if (!token || !token.trim()) return false;
+    params.delete("token");
+    const rest = params.toString();
+    const { pathname, search } = window.location;
+    window.history.replaceState(
+      window.history.state,
+      "",
+      `${pathname}${search}${rest ? `#${rest}` : ""}`
+    );
+    return setDashboardToken(token);
+  } catch {
+    return false;
   }
 }
 
@@ -926,6 +1027,7 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
     // isn't JSON (or json() throws), fall back to an empty object so the `?.`
     // chain below cleanly degrades to the generic `HTTP <status>` message.
     const body = await res.json().catch(() => ({}));
+    if (res.status === 401 && body?.error?.code === "EUNAUTHORIZED") signalDashboardAuthRequired();
     throw new Error(body?.error?.message || `HTTP ${res.status}`);
   }
   return res.json();

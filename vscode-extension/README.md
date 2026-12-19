@@ -62,6 +62,23 @@ updated environment.
 - The extension automatically detects your local server on ports **5173** (dev) or **4820** (prod).
 - Use the **Refresh** button in the sidebar to manually force an update.
 
+### 4. Remote dashboard (optional)
+To monitor a dashboard that runs elsewhere — for example in a container behind an
+HTTPS reverse proxy with `DASHBOARD_TOKEN` set:
+
+1. Set **Settings → Claude Code Agent Monitor → Server Url**
+   (`claudeCodeAgentMonitor.serverUrl`), e.g. `https://agent-monitor.example.com`.
+2. Run **Claude Code: Set Dashboard Token** from the Command Palette and paste the
+   dashboard token. It is stored in VS Code SecretStorage, never in `settings.json`.
+
+The sidebar, status bar, and dashboard tab then use that server instead of the
+local ports. The embedded dashboard receives the token through a `#token=` URL
+fragment, which it saves and removes from the address bar, so it never reaches
+server or proxy logs. **Open Dashboard in Browser** opens the server URL without
+the token; the dashboard asks for it once in that browser. Run **Claude Code:
+Clear Dashboard Token** to forget it, and clear the setting to return to local
+mode. The server must list its host name in `DASHBOARD_ALLOWED_HOSTS`.
+
 ---
 
 ## 📦 Publishing & Development

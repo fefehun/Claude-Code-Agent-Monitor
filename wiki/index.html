@@ -7068,6 +7068,9 @@ npm run deploy:validate</code></pre>
                     Off by default since the loopback bind is the trust boundary; set
                     <code>DASHBOARD_TOKEN</code> to require a bearer token on every
                     <code>/api/*</code> request and the WebSocket when exposing on a LAN.
+                    The dashboard then asks for the token once and keeps it in that browser;
+                    the VS Code extension reaches a remote dashboard through
+                    <code>claudeCodeAgentMonitor.serverUrl</code>.
                   </td>
                 </tr>
                 <tr>
@@ -7331,7 +7334,7 @@ npm run install-hooks</code></pre>
     <!-- Body-content translations — must load before script.js so the
          i18n engine sees window.__WIKI_CONTENT_I18N. Both are deferred, so they
          run in document order. -->
-    <script src="i18n-content.js?v=128" defer></script>
+    <script src="i18n-content.js?v=129" defer></script>
     <script src="script.js?v=59" defer></script>
     <script>
       (function () {

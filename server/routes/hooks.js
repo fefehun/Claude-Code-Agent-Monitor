@@ -452,6 +452,46 @@ function syncSessionName(session, result) {
   }
 }
 
+// Previous `session_title` Claude Code sent on the same hook type for a
+// session. json_valid guards rows whose stored payload is not JSON.
+const previousHookSessionTitleStmt = db.prepare(
+  `SELECT CASE WHEN json_valid(data) THEN json_extract(data, '$.session_title') END AS title
+   FROM events
+   WHERE session_id = ? AND event_type = ?
+   ORDER BY id DESC
+   LIMIT 1`
+);
+
+/**
+ * Apply the session title Claude Code sends natively on hook payloads
+ * (`session_title`, currently on UserPromptSubmit). This lets the dashboard
+ * name a session even when it cannot read the transcript JSONL — e.g. the
+ * dashboard runs in a container or on another machine and receives hooks over
+ * HTTPS. A title that changed since the previous hook of the same type is the
+ * user's explicit rename (`/rename`) and is applied like a transcript
+ * custom-title; an unchanged title only fills placeholder names, so a name set
+ * in the dashboard is not overwritten on every prompt. Must run before the
+ * current event row is inserted so the lookup sees the previous payload.
+ */
+function syncHookSessionTitle(session, hookType, data) {
+  if (!session || typeof data.session_title !== "string") return;
+  const title = data.session_title.trim().slice(0, 200);
+  if (!title) return;
+  let previous = null;
+  try {
+    const row = previousHookSessionTitleStmt.get(session.id, hookType);
+    previous = row && typeof row.title === "string" ? row.title.trim().slice(0, 200) : null;
+  } catch {
+    previous = null;
+  }
+  syncSessionName(
+    session,
+    previous === title
+      ? { customTitle: null, aiTitle: title }
+      : { customTitle: title, aiTitle: null }
+  );
+}
+
 /**
  * Fallback descriptor from the session's first user prompt (issue #201).
  * Fills sessions.name and the main agent's name/task ONLY while those fields
@@ -615,6 +655,8 @@ const processEvent = db.transaction((hookType, data, origin = null) => {
           : null,
       aiTitle: typeof data.remote_ai_title === "string" ? data.remote_ai_title.slice(0, 200) : null,
     });
+  } else {
+    syncHookSessionTitle(session, hookType, data);
   }
 
   let mainAgent = getMainAgent(sessionId);

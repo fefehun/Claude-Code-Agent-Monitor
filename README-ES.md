@@ -657,6 +657,8 @@ Para probar una subruta en local, añade `DASHBOARD_BASE_URL=/dashboard` al arch
 > [!IMPORTANT]
 > El servidor solo escucha en loopback de forma predeterminada. El acceso desde LAN requiere `DASHBOARD_HOST`, `DASHBOARD_TOKEN` y valores coincidentes de `DASHBOARD_ALLOWED_HOSTS`. Consulta [`.env.example`](./.env.example) y [la política de seguridad](./.github/SECURITY.md).
 
+Cuando `DASHBOARD_TOKEN` está definido, el panel abre el diálogo **Dashboard token required** en la primera solicitud rechazada; el token se guarda en el `localStorage` de ese navegador y la página se recarga. Un fragmento de URL `#token=<value>` se acepta de la misma forma y se elimina de la barra de direcciones (lo usa la extensión de VS Code), por lo que el token nunca llega a los registros del servidor ni del proxy.
+
 Los clones Git consultan periódicamente el remoto canónico y comparan su rama predeterminada con el checkout actual. Cuando hay retraso, el terminal y la interfaz muestran el comando manual exacto de actualización. CCAM nunca hace pull ni se reinicia.
 
 ---
@@ -1600,6 +1602,10 @@ El **Monitor de Agentes del Código Claude** está disponible como una extensió
 2. Instale la extensión del Marketplace o empaquetela usted mismo usando `vsce package`.
 3. Asegúrese de que su servidor de panel local esté funcionando (`npm run dev`).
 4. Haga clic en el icono **Radar** en la barra de actividad de VS Code para comenzar.
+
+#### Panel remoto
+
+Define `claudeCodeAgentMonitor.serverUrl` en la configuración de VS Code (por ejemplo `https://agent-monitor.example.com`) y ejecuta **Claude Code: Set Dashboard Token**; el token se guarda en VS Code SecretStorage. La barra lateral, la barra de estado y la pestaña del panel usan entonces ese servidor en lugar de los puertos locales 5173 / 4820. Deja la opción vacía para mantener el comportamiento local.
 
 Para la configuración detallada del desarrollador, consulte los directorios [.vscode](./.vscode) y [vscode-extension](./vscode-extension).
 

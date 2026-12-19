@@ -187,5 +187,14 @@
     }
   },
   "examples": "Ejemplos",
-  "help": "Ayuda"
+  "help": "Ayuda",
+  "dashboardToken": {
+    "title": "Se requiere el token del panel",
+    "description": "Este panel está protegido con DASHBOARD_TOKEN. Pega el token para continuar.",
+    "rejected": "El token guardado fue rechazado. Pega el token actual del panel.",
+    "label": "Token del panel",
+    "placeholder": "Pega el token",
+    "storageNote": "El token se guarda solo en este navegador. La página se recarga después de guardar.",
+    "save": "Guardar y recargar"
+  }
 }

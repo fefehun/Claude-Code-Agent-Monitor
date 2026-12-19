@@ -49,6 +49,10 @@
  *   changing assumptions here.
  * - `./index.css` — repository-local contract consumed by this module; review its exports before
  *   changing assumptions here.
+ * - `./lib/api` — repository-local contract consumed by this module; review its exports before
+ *   changing assumptions here.
+ * - `./lib/baseUrl` — repository-local contract consumed by this module; review its exports before
+ *   changing assumptions here.
  *
  * ## Package dependency edges
  * - `@fontsource/inter/latin-400.css` — external package boundary; keep usage within the installed
@@ -172,6 +176,7 @@ import "@fontsource/jetbrains-mono/latin-400.css";
 import "@fontsource/jetbrains-mono/latin-500.css";
 import App from "./App";
 import { withDashboardBase } from "./lib/baseUrl";
+import { captureDashboardTokenFromUrl } from "./lib/api";
 import "./i18n";
 import "./index.css";
 
@@ -198,6 +203,10 @@ if ("serviceWorker" in navigator) {
     })
     .catch(() => {});
 }
+
+// A `#token=<value>` fragment (used by the VS Code extension to open a
+// token-protected remote dashboard) is saved before the first API request.
+captureDashboardTokenFromUrl();
 
 /** Mount point for the React app in `index.html`. */
 const root = document.getElementById("root");

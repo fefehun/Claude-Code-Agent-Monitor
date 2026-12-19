@@ -2,7 +2,7 @@
   "name": "claude-code-agent-monitor",
   "displayName": "Claude Code Agent Monitor",
   "description": "Professional integrated dashboard for monitoring Claude Code AI agent activity, token usage, and costs directly in VS Code.",
-  "version": "1.2.4",
+  "version": "1.3.0",
   "publisher": "hoangsonw",
   "engines": {
     "vscode": "^1.75.0"
@@ -52,8 +52,30 @@
         "title": "Open Dashboard in Browser",
         "category": "Claude Code",
         "icon": "$(globe)"
+      },
+      {
+        "command": "claude-code-agent-monitor.setDashboardToken",
+        "title": "Set Dashboard Token",
+        "category": "Claude Code",
+        "icon": "$(key)"
+      },
+      {
+        "command": "claude-code-agent-monitor.clearDashboardToken",
+        "title": "Clear Dashboard Token",
+        "category": "Claude Code"
       }
     ],
+    "configuration": {
+      "title": "Claude Code Agent Monitor",
+      "properties": {
+        "claudeCodeAgentMonitor.serverUrl": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "markdownDescription": "URL of a remote dashboard, e.g. `https://agent-monitor.example.com`. Leave empty to use the local server on ports 5173 / 4820. Set the token with **Claude Code: Set Dashboard Token** (stored in VS Code SecretStorage)."
+        }
+      }
+    },
     "viewsContainers": {
       "activitybar": [
         {

@@ -660,6 +660,8 @@ flowchart LR
 > [!IMPORTANT]
 > 서버는 기본적으로 loopback에만 연결됩니다. LAN 접근에는 `DASHBOARD_HOST`, `DASHBOARD_TOKEN`, 일치하는 `DASHBOARD_ALLOWED_HOSTS` 값이 필요합니다. [`.env.example`](./.env.example)과 [보안 정책](./.github/SECURITY.md)을 참조하세요.
 
+`DASHBOARD_TOKEN`이 설정되면 대시보드는 처음 거부된 요청에서 **Dashboard token required** 대화 상자를 엽니다. 토큰은 해당 브라우저의 `localStorage`에 저장되고 페이지가 다시 로드됩니다. `#token=<value>` URL 조각도 같은 방식으로 받아들여 주소 표시줄에서 제거하므로(VS Code 확장이 이 방식을 사용) 토큰이 서버나 프록시 로그에 남지 않습니다.
+
 Git clone은 주기적으로 canonical remote를 fetch하고 기본 branch를 현재 checkout과 비교합니다. 뒤처지면 terminal과 UI가 정확한 수동 업데이트 명령을 표시합니다. CCAM은 스스로 pull하거나 재시작하지 않습니다.
 
 ---
@@ -1609,6 +1611,10 @@ Tabby는 키보드로 조작할 수 있고, 말풍선에 `aria-live`를 사용�
 2. Marketplace 확장을 설치하거나 `vsce package`로 직접 패키징합니다.
 3. 로컬 대시보드 서버가 실행 중인지 확인합니다(`npm run dev`).
 4. VS Code 활동 표시줄에서 **레이더 아이콘**을 클릭하여 시작합니다.
+
+#### 원격 대시보드
+
+VS Code 설정에서 `claudeCodeAgentMonitor.serverUrl`(예: `https://agent-monitor.example.com`)을 지정하고 **Claude Code: Set Dashboard Token**을 실행하세요. 토큰은 VS Code SecretStorage에 보관됩니다. 그러면 사이드바, 상태 표시줄, 대시보드 탭이 로컬 포트 5173 / 4820 대신 해당 서버를 사용합니다. 로컬 동작을 유지하려면 이 설정을 비워 두세요.
 
 자세한 개발자 구성은 [.vscode](./.vscode) 및 [vscode-extension](./vscode-extension) 디렉터리를 참조하십시오.
 

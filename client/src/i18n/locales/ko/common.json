@@ -187,5 +187,14 @@
     }
   },
   "examples": "예시",
-  "help": "도움말"
+  "help": "도움말",
+  "dashboardToken": {
+    "title": "대시보드 토큰 필요",
+    "description": "이 대시보드는 DASHBOARD_TOKEN으로 보호됩니다. 계속하려면 토큰을 붙여 넣으세요.",
+    "rejected": "저장된 토큰이 거부되었습니다. 현재 대시보드 토큰을 붙여 넣으세요.",
+    "label": "대시보드 토큰",
+    "placeholder": "토큰 붙여 넣기",
+    "storageNote": "토큰은 이 브라우저에만 저장됩니다. 저장 후 페이지가 다시 로드됩니다.",
+    "save": "저장 후 다시 로드"
+  }
 }

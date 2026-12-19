@@ -658,6 +658,8 @@ flowchart LR
 > [!IMPORTANT]
 > Máy chủ mặc định chỉ chạy trên loopback. Truy cập LAN cần `DASHBOARD_HOST`, `DASHBOARD_TOKEN` và giá trị `DASHBOARD_ALLOWED_HOSTS` tương ứng. Xem [`.env.example`](./.env.example) và [chính sách bảo mật](./.github/SECURITY.md).
 
+Khi đặt `DASHBOARD_TOKEN`, bảng điều khiển sẽ mở hộp thoại **Dashboard token required** ở yêu cầu bị từ chối đầu tiên; token được lưu trong `localStorage` của trình duyệt đó và trang tải lại. Đoạn URL `#token=<value>` cũng được chấp nhận theo cách tương tự và bị xóa khỏi thanh địa chỉ (tiện ích VS Code dùng cách này), nên token không bao giờ xuất hiện trong log của máy chủ hay proxy.
+
 Bản sao Git định kỳ fetch remote chuẩn và so sánh nhánh mặc định với checkout hiện tại. Khi bị chậm hơn, terminal và UI hiển thị lệnh cập nhật thủ công chính xác. CCAM không bao giờ tự pull hay tự khởi động lại.
 
 ---
@@ -1597,6 +1599,10 @@ Bấm vào nhãn **Live** / **Disconnected** ở chân thanh bên để mở m�
 2. Cài tiện ích mở rộng Marketplace hoặc tự đóng gói bằng `vsce package`.
 3. Đảm bảo máy chủ dashboard cục bộ đang chạy (`npm run dev`).
 4. Bấm **biểu tượng Radar** trong VS Code Activity Bar để bắt đầu.
+
+#### Bảng điều khiển từ xa
+
+Đặt `claudeCodeAgentMonitor.serverUrl` trong phần cài đặt VS Code (ví dụ `https://agent-monitor.example.com`) rồi chạy **Claude Code: Set Dashboard Token**; token được lưu trong VS Code SecretStorage. Khi đó thanh bên, thanh trạng thái và tab bảng điều khiển sẽ dùng máy chủ đó thay cho các cổng cục bộ 5173 / 4820. Để trống cài đặt này để giữ hành vi cục bộ.
 
 Để biết cấu hình chi tiết cho nhà phát triển, xem các thư mục [.vscode](./.vscode) và [vscode-extension](./vscode-extension).
 
