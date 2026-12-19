@@ -31,6 +31,8 @@ Options:
                          folder name). Default: every project (env CCAM_AGENT_PROJECTS,
                          comma-separated)
   --max-file-mb <n>      Skip transcripts larger than n MB (default 512)
+  --device-name <name>   Name of this machine on the dashboard (env CCAM_DEVICE_NAME;
+                         default: hostname)
   -h, --help             Show this help
 `;
 
@@ -56,6 +58,7 @@ function parse(argv) {
     else if (arg === "--backfill-days") out.backfillDays = Number(next());
     else if (arg === "--project") (out.projects = out.projects || []).push(next());
     else if (arg === "--max-file-mb") out.maxFileMb = Number(next());
+    else if (arg === "--device-name") out.deviceName = next();
     else throw new Error(`unknown option ${arg}`);
   }
   return out;
@@ -106,6 +109,7 @@ function main() {
         .map((p) => p.trim())
         .filter(Boolean),
     maxFileMb: Number.isFinite(args.maxFileMb) ? args.maxFileMb : undefined,
+    deviceName: args.deviceName,
   });
   let last = "";
   agent.on("status", (s) => {

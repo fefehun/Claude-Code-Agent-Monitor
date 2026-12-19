@@ -118,7 +118,7 @@ const UNSAFE_COMMAND_CHARS = /['"`$%\\\s]/;
  * loopback) and `tokenFile` an absolute path. Windows paths are normalized to
  * forward slashes, which Node accepts. Returns null when neither is given.
  */
-function normalizeRemoteHookTarget({ url, tokenFile } = {}) {
+function normalizeRemoteHookTarget({ url, tokenFile, deviceName } = {}) {
   if (!url && !tokenFile) return null;
   if (!url || !tokenFile) {
     throw new Error("--dashboard-url and --hook-token-file must be given together.");
@@ -141,14 +141,19 @@ function normalizeRemoteHookTarget({ url, tokenFile } = {}) {
   if (UNSAFE_COMMAND_CHARS.test(cleanUrl) || UNSAFE_COMMAND_CHARS.test(file)) {
     throw new Error("--dashboard-url / --hook-token-file contain unsupported characters.");
   }
-  return { url: cleanUrl, tokenFile: file };
+  const name = typeof deviceName === "string" ? deviceName.trim() : "";
+  if (name && !/^[A-Za-z0-9._-]{1,64}$/.test(name)) {
+    throw new Error("device name may only contain letters, digits, '.', '_' and '-'.");
+  }
+  return { url: cleanUrl, tokenFile: file, ...(name ? { deviceName: name } : {}) };
 }
 
 function makeHookEntry(hookType, dashboardPort = null, remote = null) {
   const portAssignment =
     (dashboardPort ? `process.env.CLAUDE_DASHBOARD_PORT='${dashboardPort}';` : "") +
     (remote
-      ? `process.env.CCAM_DASHBOARD_URL='${remote.url}';process.env.CCAM_HOOK_TOKEN_FILE='${remote.tokenFile}';`
+      ? `process.env.CCAM_DASHBOARD_URL='${remote.url}';process.env.CCAM_HOOK_TOKEN_FILE='${remote.tokenFile}';` +
+        (remote.deviceName ? `process.env.CCAM_DEVICE_NAME='${remote.deviceName}';` : "")
       : "");
   const entry = {
     hooks: [
@@ -218,7 +223,7 @@ function getClaudeHookStatus() {
 
 function installHooks(
   silent = false,
-  { automatic = false, dashboardPort = null, remote = null } = {}
+  { automatic = false, dashboardPort = null, remote = null, settingsPath: targetPath = null } = {}
 ) {
   if (automatic && envFlag("CCAM_NO_AUTO_HOOKS")) return false;
   const resolvedDashboardPort = normalizeDashboardPort(dashboardPort);
@@ -233,12 +238,14 @@ function installHooks(
     return false;
   }
 
-  const settingsPath = getSettingsPath();
+  const settingsPath = targetPath || getSettingsPath();
   let settings = {};
   if (fs.existsSync(settingsPath)) {
     try {
       const raw = fs.readFileSync(settingsPath, "utf8");
       settings = JSON.parse(raw);
+      // Keep the previous file next to it before changing it.
+      if (targetPath) fs.writeFileSync(`${settingsPath}.ccam.bak`, raw, "utf8");
     } catch (err) {
       if (!silent) console.error(`Failed to parse ${settingsPath}:`, err.message);
       return false;
@@ -285,6 +292,51 @@ function installHooks(
   }
 
   return true;
+}
+
+/**
+ * Remove this dashboard's hook entries (and nothing else) from a Claude Code
+ * settings file, backing it up first. Empty hook lists and an empty `hooks`
+ * object are removed. Returns the number of removed entries (0 when the file
+ * has none or cannot be parsed).
+ */
+function uninstallHooks({ settingsPath: targetPath = null } = {}) {
+  const settingsPath = targetPath || getSettingsPath();
+  let raw;
+  let settings;
+  try {
+    raw = fs.readFileSync(settingsPath, "utf8");
+    settings = JSON.parse(raw);
+  } catch {
+    return 0;
+  }
+  if (!settings || typeof settings.hooks !== "object" || !settings.hooks) return 0;
+  let removed = 0;
+  for (const hookType of Object.keys(settings.hooks)) {
+    const list = settings.hooks[hookType];
+    if (!Array.isArray(list)) continue;
+    const kept = list.filter((entry) => !isOurEntry(entry));
+    removed += list.length - kept.length;
+    if (kept.length) settings.hooks[hookType] = kept;
+    else delete settings.hooks[hookType];
+  }
+  if (!removed) return 0;
+  if (Object.keys(settings.hooks).length === 0) delete settings.hooks;
+  fs.writeFileSync(`${settingsPath}.ccam.bak`, raw, "utf8");
+  fs.writeFileSync(settingsPath, JSON.stringify(settings, null, 2) + "\n", "utf8");
+  return removed;
+}
+
+/** True when a Claude Code settings file holds this dashboard's hook entries. */
+function hasOurHooks(settingsPath) {
+  try {
+    const settings = JSON.parse(fs.readFileSync(settingsPath, "utf8"));
+    return Object.values(settings.hooks || {}).some(
+      (list) => Array.isArray(list) && list.some(isOurEntry)
+    );
+  } catch {
+    return false;
+  }
 }
 
 function selectedFromArgs(args) {
@@ -451,7 +503,9 @@ module.exports = {
   installHooks,
   getClaudeHookStatus,
   isInsideContainer,
+  hasOurHooks,
   makeHookEntry,
   normalizeRemoteHookTarget,
+  uninstallHooks,
   runInteractiveInstall,
 };

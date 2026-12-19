@@ -15,10 +15,11 @@ const {
   resolveTarget,
 } = require("../../vscode-extension/connection");
 
-function fakeVscode(serverUrl) {
+function fakeVscode(serverUrl, settings = {}) {
+  const values = { serverUrl, ...settings };
   return {
     workspace: {
-      getConfiguration: () => ({ get: (_key, fallback) => serverUrl ?? fallback }),
+      getConfiguration: () => ({ get: (key, fallback) => values[key] ?? fallback }),
     },
   };
 }
@@ -96,6 +97,19 @@ it("sends the dashboard token header to the configured server", async () => {
   } finally {
     server.close();
   }
+});
+
+it("prefers the Dashboard Token setting over the legacy SecretStorage token", async () => {
+  const target = await resolveTarget(
+    fakeVscode("https://monitor.example.com", { dashboardToken: " from-settings " }),
+    fakeContext("from-secret-storage")
+  );
+  assert.equal(target.token, "from-settings");
+  const legacy = await resolveTarget(
+    fakeVscode("https://monitor.example.com", { dashboardToken: "" }),
+    fakeContext("from-secret-storage")
+  );
+  assert.equal(legacy.token, "from-secret-storage");
 });
 
 it("reports an unreachable server as offline", async () => {

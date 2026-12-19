@@ -130,6 +130,8 @@ class CcamAgent extends EventEmitter {
    * @param {number} [opts.maxFileMb] Skip transcripts larger than this (default 512).
    * @param {(line: string) => void} [opts.log]
    * @param {string} [opts.version]
+   * @param {string} [opts.deviceName] Name shown on the dashboard (default
+   *   `CCAM_DEVICE_NAME` or the hostname).
    * @param {boolean} [opts.exportClaudeHome] Set process CLAUDE_HOME to
    *   `claudeHome` (default true; tests that host the dashboard in the same
    *   process turn it off).
@@ -138,7 +140,7 @@ class CcamAgent extends EventEmitter {
     super();
     this.serverUrl = opts.serverUrl;
     this.token = opts.token;
-    this.identity = getMachineIdentity(opts.claudeHome);
+    this.identity = getMachineIdentity(opts.claudeHome, { deviceName: opts.deviceName });
     this.capabilities = { write: !!opts.allowWrite, run: !!opts.allowRun, census: true };
     this.log = typeof opts.log === "function" ? opts.log : () => {};
     this.version = opts.version || agentVersion();

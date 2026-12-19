@@ -3,7 +3,9 @@
  * @file Copies the CCAM machine agent and the server modules it shares into
  * `vscode-extension/agent-runtime/` (git-ignored), preserving their relative
  * layout so the agent's `require("../server/lib/...")` paths resolve inside the
- * packaged extension. Run automatically by the extension's `vscode:prepublish`.
+ * packaged extension. The Claude Code hook handler and installer are bundled
+ * too, so the extension can install hooks without a repository checkout. Run
+ * automatically by the extension's `vscode:prepublish`.
  * @author Son Nguyen <hoangson091104@gmail.com>
  */
 
@@ -22,6 +24,8 @@ const FILES = [
   "agent/cli.js",
   "scripts/lib/machine-identity.js",
   "scripts/install-hooks.js",
+  "scripts/hook-handler.js",
+  "scripts/hook-transport.js",
   "server/lib/session-liveness.js",
   "server/lib/claude-home.js",
   "server/lib/snapshot-store.js",

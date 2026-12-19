@@ -7,10 +7,13 @@
  * holder of the shared agent / hook token cannot impersonate another machine.
  *
  * The record lives outside the Claude home, in `~/.ccam/machines/<hash>.json`
- * keyed by the resolved Claude home: a synced `~/.claude` therefore never makes
- * two hosts share one identity, while two Claude homes on one host remain two
- * machines. An id created by an earlier build in `<CLAUDE_HOME>/ccam-machine-id`
- * is adopted once so existing sessions keep their machine.
+ * keyed by the real path of the home's `projects/` folder: a synced `~/.claude`
+ * never makes two hosts share one identity, and two Claude homes that share
+ * one `projects/` (e.g. `~/.claude-alter/projects` → `~/.claude/projects`) are
+ * one machine, so their sessions use one mirror. A record from an earlier build
+ * (keyed by the home path, or `<CLAUDE_HOME>/ccam-machine-id`) is adopted so
+ * existing sessions and the dashboard's pinned secret stay valid. The display
+ * name is `CCAM_DEVICE_NAME` (or the `deviceName` option), else the hostname.
  * @author Son Nguyen <hoangson091104@gmail.com>
  */
 
@@ -47,10 +50,29 @@ function stateDir() {
     : path.join(os.homedir(), ".ccam", "machines");
 }
 
+function keyFile(value) {
+  const key = crypto.createHash("sha256").update(value).digest("hex");
+  return path.join(stateDir(), `${key.slice(0, 24)}.json`);
+}
+
+/** Real path of a Claude home's `projects/` (or its resolved path if absent). */
+function canonicalProjectsDir(claudeHome) {
+  const projects = path.join(path.resolve(claudeHome), "projects");
+  try {
+    return fs.realpathSync(projects);
+  } catch {
+    return projects;
+  }
+}
+
 /** File holding the identity record for one Claude home on this host. */
 function identityFile(claudeHome) {
-  const key = crypto.createHash("sha256").update(path.resolve(claudeHome)).digest("hex");
-  return path.join(stateDir(), `${key.slice(0, 24)}.json`);
+  return keyFile(`projects:${canonicalProjectsDir(claudeHome)}`);
+}
+
+/** Record file used by earlier builds (keyed by the resolved home path). */
+function legacyIdentityFile(claudeHome) {
+  return keyFile(path.resolve(claudeHome));
 }
 
 function readRecord(file) {
@@ -81,17 +103,25 @@ const cache = new Map();
  * @param {string} [claudeHome]
  * @returns {{id: string, secret: string|null, hostname: string, claudeHome: string, projectsDir: string, platform: string}}
  */
-function getMachineIdentity(claudeHome = resolveClaudeHome()) {
+function getMachineIdentity(claudeHome = resolveClaudeHome(), options = {}) {
   const home = path.resolve(claudeHome);
-  if (cache.has(home)) return cache.get(home);
+  const deviceName =
+    (typeof options.deviceName === "string" && options.deviceName.trim()) ||
+    (process.env.CCAM_DEVICE_NAME || "").trim() ||
+    os.hostname();
+  if (cache.has(home)) return { ...cache.get(home), hostname: deviceName };
   const file = identityFile(home);
   let record = readRecord(file);
   if (!record) {
-    const fresh = {
-      id: legacyId(home) || crypto.randomUUID(),
-      secret: crypto.randomBytes(32).toString("base64url"),
-      claudeHome: home,
-    };
+    // Adopt an earlier record for this home (same id and pinned secret).
+    const legacy = readRecord(legacyIdentityFile(home));
+    const fresh = legacy
+      ? { ...legacy, claudeHome: home }
+      : {
+          id: legacyId(home) || crypto.randomUUID(),
+          secret: crypto.randomBytes(32).toString("base64url"),
+          claudeHome: home,
+        };
     try {
       fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
       // `wx`: if another process created it first, use theirs.
@@ -112,7 +142,7 @@ function getMachineIdentity(claudeHome = resolveClaudeHome()) {
     platform: process.platform,
   };
   cache.set(home, identity);
-  return identity;
+  return { ...identity, hostname: deviceName };
 }
 
 /** Lock file used to keep one agent per Claude home on this host. */
@@ -122,6 +152,7 @@ function agentLockFile(claudeHome = resolveClaudeHome()) {
 
 module.exports = {
   agentLockFile,
+  canonicalProjectsDir,
   getMachineIdentity,
   identityFile,
   isValidMachineId,

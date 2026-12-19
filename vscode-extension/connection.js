@@ -4,8 +4,9 @@
  * `claudeCodeAgentMonitor.serverUrl` setting empty the extension keeps its
  * original local behaviour (probe localhost ports 5173 / 4820). With a URL set
  * (e.g. an HTTPS reverse proxy in front of a containerised dashboard) every
- * request goes to that server and carries the dashboard token kept in VS Code
- * SecretStorage as the `x-dashboard-token` header.
+ * request goes to that server and carries the dashboard token
+ * (`claudeCodeAgentMonitor.dashboardToken`; a token saved by earlier versions
+ * in SecretStorage is still honoured) as the `x-dashboard-token` header.
  * @author Son Nguyen <hoangson091104@gmail.com>
  */
 
@@ -52,11 +53,16 @@ function configuredServerUrl(vscode) {
 async function resolveTarget(vscode, context, localPort = LOCAL_PROD_PORT) {
   const remote = configuredServerUrl(vscode);
   if (remote) {
-    let token = null;
-    try {
-      token = (await context.secrets.get(TOKEN_SECRET_KEY)) || null;
-    } catch {
-      token = null;
+    const configured = vscode.workspace
+      .getConfiguration(SETTINGS_SECTION)
+      .get("dashboardToken", "");
+    let token = typeof configured === "string" && configured.trim() ? configured.trim() : null;
+    if (!token) {
+      try {
+        token = (await context.secrets.get(TOKEN_SECRET_KEY)) || null;
+      } catch {
+        token = null;
+      }
     }
     return { remote: true, baseUrl: remote, label: new URL(remote).host, token };
   }

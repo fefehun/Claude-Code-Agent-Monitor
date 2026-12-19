@@ -154,86 +154,105 @@ function activate(context) {
     }
   );
 
-  let setToken = vscode.commands.registerCommand(
-    "claude-code-agent-monitor.setDashboardToken",
-    async () => {
-      const value = await vscode.window.showInputBox({
-        title: "Dashboard token",
-        prompt: "DASHBOARD_TOKEN of the remote dashboard (stored in VS Code SecretStorage)",
+  /**
+   * Token commands are shortcuts into the Settings UI values (machine scope):
+   * they write `claudeCodeAgentMonitor.<key>` and clear the 1.4.x
+   * SecretStorage copy so a single source of truth remains.
+   */
+  const tokenCommand = (key, title, prompt, secretKey) => async (clear) => {
+    let value = "";
+    if (clear !== true) {
+      const input = await vscode.window.showInputBox({
+        title,
+        prompt,
         password: true,
         ignoreFocusOut: true,
       });
-      if (value === undefined) return;
-      if (value.trim()) {
-        await context.secrets.store(TOKEN_SECRET_KEY, value.trim());
-        vscode.window.showInformationMessage("Dashboard token saved.");
-      } else {
-        await context.secrets.delete(TOKEN_SECRET_KEY);
-        vscode.window.showInformationMessage("Dashboard token removed.");
-      }
-      statusProvider.refresh();
-      updateStatusBar();
+      if (input === undefined) return;
+      value = input.trim();
     }
+    await vscode.workspace
+      .getConfiguration(SETTINGS_SECTION)
+      .update(key, value, vscode.ConfigurationTarget.Global);
+    try {
+      await context.secrets.delete(secretKey);
+    } catch {
+      /* ignore */
+    }
+    vscode.window.showInformationMessage(`${title} ${value ? "saved" : "removed"}.`);
+  };
+  const setDashboardToken = tokenCommand(
+    "dashboardToken",
+    "Dashboard token",
+    "DASHBOARD_TOKEN of the remote dashboard (saved as Claude Code Agent Monitor › Dashboard Token)",
+    TOKEN_SECRET_KEY
+  );
+
+  let setToken = vscode.commands.registerCommand(
+    "claude-code-agent-monitor.setDashboardToken",
+    () => setDashboardToken(false)
   );
 
   let clearToken = vscode.commands.registerCommand(
     "claude-code-agent-monitor.clearDashboardToken",
-    async () => {
-      await context.secrets.delete(TOKEN_SECRET_KEY);
-      vscode.window.showInformationMessage("Dashboard token removed.");
-      statusProvider.refresh();
-      updateStatusBar();
-    }
+    () => setDashboardToken(true)
   );
 
   agentHost = new AgentHost(vscode, context, outputChannel);
   agentHost.reconcile();
 
+  const setAgentTokenValue = tokenCommand(
+    "agentToken",
+    "Machine agent token",
+    "DASHBOARD_AGENT_TOKEN of the remote dashboard (saved as Claude Code Agent Monitor › Agent Token)",
+    AGENT_TOKEN_SECRET_KEY
+  );
+
   let setAgentToken = vscode.commands.registerCommand(
     "claude-code-agent-monitor.setAgentToken",
-    async () => {
-      const value = await vscode.window.showInputBox({
-        title: "Machine agent token",
-        prompt: "DASHBOARD_AGENT_TOKEN of the remote dashboard (stored in VS Code SecretStorage)",
-        password: true,
-        ignoreFocusOut: true,
-      });
-      if (value === undefined) return;
-      if (value.trim()) await context.secrets.store(AGENT_TOKEN_SECRET_KEY, value.trim());
-      else await context.secrets.delete(AGENT_TOKEN_SECRET_KEY);
-      vscode.window.showInformationMessage(
-        value.trim() ? "Machine agent token saved." : "Machine agent token removed."
-      );
-      agentHost.reconcile();
-    }
+    () => setAgentTokenValue(false)
   );
 
   let clearAgentToken = vscode.commands.registerCommand(
     "claude-code-agent-monitor.clearAgentToken",
-    async () => {
-      await context.secrets.delete(AGENT_TOKEN_SECRET_KEY);
-      vscode.window.showInformationMessage("Machine agent token removed.");
-      agentHost.reconcile();
-    }
+    () => setAgentTokenValue(true)
+  );
+
+  let openSettings = vscode.commands.registerCommand("claude-code-agent-monitor.openSettings", () =>
+    vscode.commands.executeCommand("workbench.action.openSettings", SETTINGS_SECTION)
   );
 
   let showAgentStatus = vscode.commands.registerCommand(
     "claude-code-agent-monitor.showAgentStatus",
     () => {
-      const st = agentHost.status();
-      if (!st) {
-        vscode.window.showInformationMessage(
-          configuredServerUrl(vscode)
-            ? "The CCAM machine agent is not running (set its token or enable it in settings)."
-            : "The CCAM machine agent runs only when claudeCodeAgentMonitor.serverUrl is set."
-        );
+      const states = agentHost.status();
+      const hooks = agentHost
+        .hookReport()
+        .filter((r) => r.action !== "unchanged")
+        .map((r) => `hooks ${r.action} in ${r.dir}`);
+      outputChannel.show(true);
+      if (!states) {
+        vscode.window
+          .showInformationMessage(
+            configuredServerUrl(vscode)
+              ? "The CCAM machine agent is not running: set Agent Token (and keep Agent › Enabled on) in Settings."
+              : "The CCAM machine agent runs only when Server Url is set in Settings.",
+            "Open Settings"
+          )
+          .then((choice) => {
+            if (choice) vscode.commands.executeCommand("claude-code-agent-monitor.openSettings");
+          });
         return;
       }
-      outputChannel.show(true);
       vscode.window.showInformationMessage(
-        `CCAM agent ${st.state}${st.lastError ? `: ${st.lastError}` : ""} — machine ${st.hostname}, ` +
-          `${st.trackedFiles} files tracked, writes ${st.capabilities.write ? "on" : "off"}, ` +
-          `runs ${st.capabilities.run ? "on" : "off"}.`
+        states
+          .map(
+            (st) =>
+              `${st.claudeHome}: ${st.state}${st.lastError ? ` (${st.lastError})` : ""}, ` +
+              `${st.trackedFiles} files tracked`
+          )
+          .concat(hooks)
+          .join(" · ")
       );
     }
   );
@@ -255,6 +274,7 @@ function activate(context) {
     setAgentToken,
     clearAgentToken,
     showAgentStatus,
+    openSettings,
     configWatcher,
     { dispose: () => agentHost && agentHost.dispose() }
   );

@@ -63,55 +63,53 @@ updated environment.
 - Use the **Refresh** button in the sidebar to manually force an update.
 
 ### 4. Remote dashboard (optional)
-To monitor a dashboard that runs elsewhere — for example in a container behind an
-HTTPS reverse proxy with `DASHBOARD_TOKEN` set:
-
-1. Set **Settings → Claude Code Agent Monitor → Server Url**
-   (`claudeCodeAgentMonitor.serverUrl`), e.g. `https://agent-monitor.example.com`.
-2. Run **Claude Code: Set Dashboard Token** from the Command Palette and paste the
-   dashboard token. It is stored in VS Code SecretStorage, never in `settings.json`.
-
-The sidebar, status bar, and dashboard tab then use that server instead of the
-local ports. The embedded dashboard receives the token through a `#token=` URL
-fragment, which it saves and removes from the address bar, so it never reaches
-server or proxy logs. **Open Dashboard in Browser** opens the server URL without
-the token; the dashboard asks for it once in that browser. Run **Claude Code:
-Clear Dashboard Token** to forget it, and clear the setting to return to local
-mode. The server must list its host name in `DASHBOARD_ALLOWED_HOSTS`.
-
-### 5. Machine agent (remote dashboard)
-With a remote **Server Url**, the extension also runs the **CCAM machine agent**
-for this machine. It keeps one outbound WebSocket to `<server>/agent-ws` and
-mirrors this machine's Claude Code transcripts to the dashboard, so the
-Conversation tab, cost, subagents, workflows, and live session status work there
-even though the dashboard runs elsewhere. It also answers the dashboard's
-requests: older history, screenshots, Agent Config, and (when allowed) Run.
-
-1. On the dashboard, set `DASHBOARD_AGENT_TOKEN` (or `DASHBOARD_AGENT_TOKEN_FILE`).
-2. Run **Claude Code: Set Machine Agent Token** and paste that token (SecretStorage).
-3. Install the machine's hooks with
-   `node scripts/install-hooks.js --claude --dashboard-url <server> --hook-token-file <file>`
-   from a repository checkout so the dashboard links its sessions to this machine.
-
-Settings (all machine-scoped):
+Everything is configured in **Settings → Claude Code Agent Monitor** (all
+machine-scoped: stored only on this machine, never synced). Changes apply
+immediately.
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `claudeCodeAgentMonitor.agent.enabled` | `true` | Run the agent while a Server Url is set |
+| `claudeCodeAgentMonitor.serverUrl` | `""` | Remote dashboard URL, e.g. `https://agent-monitor.example.com`. Empty = local server on ports 5173 / 4820 |
+| `claudeCodeAgentMonitor.dashboardToken` | `""` | The dashboard's `DASHBOARD_TOKEN` (sidebar, status bar, dashboard tab) |
+| `claudeCodeAgentMonitor.hookToken` | `""` | The dashboard's `DASHBOARD_HOOK_TOKEN`, used by the installed Claude Code hooks |
+| `claudeCodeAgentMonitor.agentToken` | `""` | The dashboard's `DASHBOARD_AGENT_TOKEN`, used by the machine agent |
+| `claudeCodeAgentMonitor.deviceName` | `""` | Name of this machine on the dashboard (empty = hostname) |
+| `claudeCodeAgentMonitor.claudeDirs` | `[]` | Claude Code config dirs, e.g. `/config/.claude`, `/config/.claude-alter` (empty = `$CLAUDE_CONFIG_DIR` or `~/.claude`) |
+| `claudeCodeAgentMonitor.installHooks` | `false` | Install the dashboard hooks into every Claude config dir (off = remove them) |
+| `claudeCodeAgentMonitor.agent.enabled` | `true` | Run the machine agent while Server Url and Agent Token are set |
 | `claudeCodeAgentMonitor.agent.allowWrite` | `false` | Allow Agent Config edits from the dashboard |
 | `claudeCodeAgentMonitor.agent.allowRun` | `false` | Allow the Run page to start `claude` here |
 | `claudeCodeAgentMonitor.agent.backfillDays` | `2` | Sessions changed this recently upload automatically |
 | `claudeCodeAgentMonitor.agent.projects` | `[]` | Only mirror these project folders (empty = all) |
 | `claudeCodeAgentMonitor.agent.maxFileMb` | `512` | Larger transcripts are not mirrored |
 
-Writes and runs also need the machine's toggle in the dashboard's
-**Settings → Machines**. The status bar shows the agent state; **Claude Code: Show
-Machine Agent Status** prints details. Only one agent runs per Claude home — other
-windows on the same machine stay in standby and take over when it closes. Without
-VS Code (servers, tmux, CI) run the same agent as `ccam-agent` from a repository
-checkout: `ccam-agent --server <url> --token-file <file>`.
+Tokens are plain text in the machine's settings, like other self-hosted
+extensions' server tokens; the hook token is also written to
+`~/.ccam/hook-token` (mode 600) and only referenced by path from the hooks.
 
----
+**Install Hooks** copies the hook handler to `~/.ccam/hooks` (stable across
+extension updates), backs up each `settings.json` to `settings.json.ccam.bak`,
+and adds or replaces only this dashboard's entries; other hooks (e.g.
+claude-context-sync) stay. New Claude sessions pick the hooks up. The embedded
+dashboard tab receives the dashboard token through a `#token=` URL fragment,
+which it saves and removes from the address bar. **Open Dashboard in Browser**
+opens the server URL without the token; the dashboard asks for it once. The
+server must list its host name in `DASHBOARD_ALLOWED_HOSTS`.
+
+### 5. Machine agent (remote dashboard)
+With a remote **Server Url** and an **Agent Token**, the extension runs the
+**CCAM machine agent**: one outbound WebSocket to `<server>/agent-ws` that
+mirrors this machine's Claude Code transcripts to the dashboard, so the
+Conversation tab, cost, subagents, workflows, and live session status work there
+even though the dashboard runs elsewhere. It also answers the dashboard's
+requests: older history, screenshots, Agent Config, and (when allowed) Run.
+Writes and runs also need the machine's toggle in the dashboard's
+**Settings → Machines**. One agent runs per Claude `projects/` folder (Claude
+dirs that share one are one machine); other windows on the same machine stay in
+standby and take over when it closes. The status bar shows the agent state;
+**Claude Code: Show Machine Agent Status** prints details and the last hook
+install result. Without VS Code (servers, tmux, CI) run the same agent as
+`ccam-agent` from a repository checkout: `ccam-agent --server <url> --token-file <file>`.
 
 ## 📦 Publishing & Development
 

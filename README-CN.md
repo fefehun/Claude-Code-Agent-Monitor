@@ -1612,8 +1612,8 @@ Dashboard 为实时会话活动提供**轻柔的音频反馈**，即使放在副
 Agent 以经过偏移量校验的追加方式，将该机器的 Claude Code `projects/` 文件（主 Agent 与 Subagent Transcript、`.meta.json`、工作流日志）镜像到 `<data dir>/machines/<machine id>/projects`，因此所有 Transcript 功能都适用于远程会话：对话、Token 与成本、模型、标题、Subagent、任务进度、压缩、API 错误与 Esc 中断检测，以及工作流。它会报告哪些 `claude` 进程仍然存活，并据此驱动该机器的会话存活判定。根据请求，它还会上传较早的会话、提供会话引用的截图、执行 Agent 配置操作，并为运行页面启动 `claude`。
 
 1. **仪表盘：** 设置 `DASHBOARD_TOKEN`、`DASHBOARD_HOOK_TOKEN` 和 `DASHBOARD_AGENT_TOKEN`（或其 `_FILE` 变体），通过 HTTPS 提供服务并在 `/ws` 和 `/agent-ws` 上支持 WebSocket 升级，同时将其主机名列入 `DASHBOARD_ALLOWED_HOSTS`。
-2. **每台机器上的 Hook：** `node scripts/install-hooks.js --claude --dashboard-url https://monitor.example.com --hook-token-file /path/to/hook-token`。处理程序会用保存在 `~/.ccam/machines/`（可用 `CCAM_STATE_DIR` 覆盖）中的 ID 和密钥为机器命名，以便仪表盘把每个会话关联到该机器的镜像。仪表盘会在首次连接时固定该密钥，因此持有共享令牌的人无法冒充其他机器。
-3. **每台机器上的 Agent：** 在 VS Code 中设置 `claudeCodeAgentMonitor.serverUrl` 并运行 **Claude Code: Set Machine Agent Token**；该窗口打开期间，扩展会运行 Agent。没有 VS Code 时，运行 `ccam-agent --server https://monitor.example.com --token-file /path/to/agent-token`（例如作为服务运行）。
+2. **装有 VS Code 的每台机器：** 在 **设置 → Claude Code Agent Monitor** 中设置 **Server Url**、**Dashboard Token**、**Hook Token** 和 **Agent Token**（可选设置 **Device Name** 和 **Claude Dirs**，例如 `/config/.claude` 和 `/config/.claude-alter`），然后开启 **Install Hooks**。扩展会把 Hook 安装到每个 Claude 主目录（将 `settings.json` 备份为 `settings.json.ccam.bak`，并保留其他 Hook），在窗口打开期间运行 Agent，并立即应用每项更改。所有值都是机器范围的设置，绝不会同步到其他机器。机器以保存在 `~/.ccam/machines/`（可用 `CCAM_STATE_DIR` 覆盖）中的 ID 和密钥命名；共享同一个 `projects/` 文件夹的多个主目录视为同一台机器。仪表盘会在首次连接时固定该密钥，因此持有共享令牌的人无法冒充其他机器。
+3. **没有 VS Code 的每台机器：** `node scripts/install-hooks.js --claude --dashboard-url https://monitor.example.com --hook-token-file /path/to/hook-token` 和 `ccam-agent --server https://monitor.example.com --token-file /path/to/agent-token`（例如作为服务运行）。
 
 **设置 → 机器** 列出每台机器及其 Agent 状态、存活进程数和权限。远程 Agent 配置写入和运行启动需要同时开启该机器在仪表盘上的开关和 Agent 自身的选择加入（VS Code 中为 `agent.allowWrite` / `agent.allowRun`，`ccam-agent` 为 `--allow-write` / `--allow-run`）。**同步历史** 会上传并导入较早的会话，**吊销** 会断开机器连接，而 **在编辑器中打开的链接** 模板（例如 `vscode://vscode-remote/ssh-remote+host{path}`）可打开远程会话文件夹。Agent 配置和运行页面会新增机器选择器。
 
@@ -1643,7 +1643,7 @@ Agent 以经过偏移量校验的追加方式，将该机器的 Claude Code `pro
 
 #### 远程仪表盘
 
-在 VS Code 设置中填写 `claudeCodeAgentMonitor.serverUrl`（例如 `https://agent-monitor.example.com`），然后运行 **Claude Code: Set Dashboard Token**；令牌保存在 VS Code SecretStorage 中。之后侧边栏、状态栏和仪表盘标签页都会使用该服务器，而不是本地端口 5173 / 4820。将该设置留空即保持本地行为。使用远程服务器时，一旦 **Claude Code: Set Machine Agent Token** 存储了 `DASHBOARD_AGENT_TOKEN`，扩展还会运行 [CCAM 机器 Agent](#多机器监控ccam-agent)；其状态显示在状态栏中。
+在 VS Code 设置中填写 **Server Url**（`claudeCodeAgentMonitor.serverUrl`，例如 `https://agent-monitor.example.com`）和 **Dashboard Token**。之后侧边栏、状态栏和仪表盘标签页都会使用该服务器，而不是本地端口 5173 / 4820。将 Server Url 留空即保持本地行为。使用远程服务器时，同一设置页面还可配置 [CCAM 机器 Agent](#多机器监控ccam-agent)（**Agent Token**、**Agent ›** 选项）以及 Claude Code Hook（**Hook Token**、**Install Hooks**、**Claude Dirs**、**Device Name**）；Agent 的状态显示在状态栏中。所有这些设置都是机器范围的，无需重新加载即可生效。
 
 有关详细的开发人员配置，请参阅 [.vscode](./.vscode) 和 [vscode-extension](./vscode-extension) 目录。
 
