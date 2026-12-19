@@ -60,11 +60,15 @@
  * ## Local dependency edges
  * - `../components/conversation/MarkdownContent` — repository-local contract consumed by this
  *   module; review its exports before changing assumptions here.
+ * - `../components/MachineSelect` — repository-local contract consumed by this module; review its
+ *   exports before changing assumptions here.
  * - `../components/Select` — repository-local contract consumed by this module; review its exports
  *   before changing assumptions here.
  * - `../lib/api` — repository-local contract consumed by this module; review its exports before
  *   changing assumptions here.
  * - `../lib/eventBus` — repository-local contract consumed by this module; review its exports
+ *   before changing assumptions here.
+ * - `../lib/machineScope` — repository-local contract consumed by this module; review its exports
  *   before changing assumptions here.
  * - `../lib/types` — repository-local contract consumed by this module; review its exports before
  *   changing assumptions here.
@@ -415,6 +419,8 @@ import {
   Eye,
 } from "lucide-react";
 import { api, RUN_EFFORT_CHOICES } from "../lib/api";
+import { getMachineScope, setMachineScope } from "../lib/machineScope";
+import { MachineSelect } from "../components/MachineSelect";
 import type {
   CodexApprovalPolicy,
   CodexSandbox,
@@ -1183,6 +1189,10 @@ export function Run() {
     provider: RunProvider;
   } | null>(null);
   const [cwdSuggestions, setCwdSuggestions] = useState<CwdSuggestion[]>([]);
+  // Machine the run starts on (null = dashboard host). Remote runs go through
+  // that machine's CCAM agent and support Claude Code only.
+  const [runMachine, setRunMachine] = useState<string | null>(() => getMachineScope("run"));
+  const cwdLoadedRef = useRef(false);
   const [slashCommands, setSlashCommands] = useState<SlashCommand[]>(BUILTIN_SLASH_COMMANDS);
 
   // Pre-flight: active runs + cwd suggestions on mount. The binary and live
@@ -1195,25 +1205,6 @@ export function Run() {
     api.run
       .history(50)
       .then((r) => setRunHistory(r.items))
-      .catch(() => undefined);
-    api.run
-      .cwds()
-      .then((r) => {
-        setCwdSuggestions(r.items);
-        // Pre-fill cwd with the user's home directory — a neutral default.
-        // Spawning in the dashboard's own cwd would make ad-hoc runs inherit
-        // this repo's project context (.claude/agents, skills, rules,
-        // CLAUDE.md, .mcp.json), which is almost never what an ad-hoc run
-        // wants and can bloat the initial request (issue #202). Fall back to
-        // the dashboard cwd when no home suggestion exists. The user can
-        // change it; we just don't want an invisible default.
-        const home = r.items.find((s) => s.kind === "home");
-        const dashboard = r.items.find((s) => s.kind === "dashboard");
-        const preferred = home || dashboard;
-        if (preferred) {
-          setCwd((current) => current || preferred.path);
-        }
-      })
       .catch(() => undefined);
     // Discover user / project / plugin slash commands. The CLI's built-ins
     // are appended client-side.
@@ -1240,16 +1231,57 @@ export function Run() {
       .catch(() => undefined);
   }, []);
 
+  // Working-directory suggestions for the selected machine. Pre-fill cwd with
+  // the user's home directory — a neutral default. Spawning in the dashboard's
+  // own cwd would make ad-hoc runs inherit this repo's project context
+  // (.claude/agents, skills, rules, CLAUDE.md, .mcp.json), which is almost
+  // never what an ad-hoc run wants and can bloat the initial request (issue
+  // #202). Fall back to the dashboard cwd when no home suggestion exists. A
+  // machine switch replaces the cwd, because paths differ per machine.
+  useEffect(() => {
+    setMachineScope("run", runMachine);
+    let alive = true;
+    api.run
+      .cwds()
+      .then((r) => {
+        if (!alive) return;
+        setCwdSuggestions(r.items);
+        const home = r.items.find((s) => s.kind === "home");
+        const dashboard = r.items.find((s) => s.kind === "dashboard");
+        const preferred = home || dashboard || r.items[0];
+        const firstLoad = !cwdLoadedRef.current;
+        cwdLoadedRef.current = true;
+        if (firstLoad) {
+          if (preferred) setCwd((current) => current || preferred.path);
+        } else {
+          setCwd(preferred ? preferred.path : "");
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [runMachine]);
+
+  // Remote runs are Claude Code only.
+  useEffect(() => {
+    if (provider === "codex" && runMachine) setRunMachine(null);
+  }, [provider, runMachine]);
+
   useEffect(() => {
     if (!provider) return;
     setBinaryStatus(null);
-    setModels([]);
-    setModelsSource(null);
-    setModelsLoading(true);
     api.run
       .binary(provider)
       .then(setBinaryStatus)
       .catch(() => setBinaryStatus({ found: false, path: null, provider }));
+  }, [provider, runMachine]);
+
+  useEffect(() => {
+    if (!provider) return;
+    setModels([]);
+    setModelsSource(null);
+    setModelsLoading(true);
     api.run
       .models(provider)
       .then((response) => {
@@ -1779,6 +1811,10 @@ export function Run() {
       )}
 
       {provider && !handle && <LimitationsBanner />}
+
+      {provider === "claude" && !handle && (
+        <MachineSelect value={runMachine} onChange={setRunMachine} capability="run" />
+      )}
 
       {provider && !handle ? (
         // Config card uses normal page flow - page scrolls if needed.

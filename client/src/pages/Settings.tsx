@@ -33,6 +33,8 @@
  *   exports before changing assumptions here.
  * - `../components/ImportHistory` — repository-local contract consumed by this module; review its
  *   exports before changing assumptions here.
+ * - `../components/MachinesSettings` — repository-local contract consumed by this module; review
+ *   its exports before changing assumptions here.
  * - `../components/PaletteActionProvider` — repository-local contract consumed by this module;
  *   review its exports before changing assumptions here.
  * - `../components/RemoteSources` — repository-local contract consumed by this module; review its
@@ -159,10 +161,6 @@
  * ## Translation namespaces
  * - `settings` — visible copy resolves through this namespace; key and interpolation parity applies
  *   to every supported locale.
- *
- * ## Literal API paths
- * - `/api/push/send` — route literal present in this source; keep request/response expectations
- *   aligned with the server and API docs.
  *
  * ## Area invariants
  * - Represent loading, empty, partial, error, and refreshed states deliberately; a blank panel is
@@ -330,6 +328,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Cloud,
+  Monitor,
   Volume2,
   VolumeX,
 } from "lucide-react";
@@ -353,6 +352,7 @@ import { subscribeToPush, unsubscribeFromPush } from "../lib/push";
 import { Tip } from "../components/Tip";
 import { ImportHistory } from "../components/ImportHistory";
 import { RemoteSources } from "../components/RemoteSources";
+import { MachinesSettings } from "../components/MachinesSettings";
 import { Skeleton } from "../components/Skeleton";
 import { AlertsNotifications } from "../components/AlertsNotifications";
 import { SnapshotStorage, formatStorageBytes } from "../components/SnapshotStorage";
@@ -386,6 +386,7 @@ const SETTINGS_SECTIONS: {
     fallback: "Remote Data Sources",
     Icon: Cloud,
   },
+  { id: "machines", labelKey: "machines.title", fallback: "Machines", Icon: Monitor },
   { id: "tabby", labelKey: "tabby.title", fallback: "Tabby", Icon: Cat },
   { id: "sound", labelKey: "sound.title", fallback: "Sound", Icon: Volume2 },
   { id: "notifications", labelKey: "notifications.title", Icon: Bell },
@@ -551,6 +552,8 @@ interface HookProviderStatus {
    * preserves.
    */
   has_existing_hooks?: boolean;
+  /** Machines that delivered hooks remotely in the last seven days. */
+  remote_machines?: number;
   /**
    * Path of the settings file the status was read from (`~/.claude/settings.json` or
    * `~/.codex/hooks.json`).
@@ -2942,7 +2945,9 @@ export function Settings() {
                         )}
                       </div>
                       <p className="mt-1 truncate text-[10px] text-gray-600">
-                        {providerStatus?.path || "Not configured"}
+                        {providerStatus?.remote_machines
+                          ? t("hooks.remoteMachines", { count: providerStatus.remote_machines })
+                          : providerStatus?.path || "Not configured"}
                       </p>
                     </div>
                   );
@@ -3044,6 +3049,11 @@ export function Settings() {
       {/* ─── REMOTE DATA SOURCES ─── */}
       <section id="remote-sources" className="scroll-mt-24">
         <RemoteSources />
+      </section>
+
+      {/* ─── MACHINES (CCAM agents) ─── */}
+      <section id="machines" className="scroll-mt-24">
+        <MachinesSettings />
       </section>
 
       {/* ─── TABBY COMPANION ─── */}

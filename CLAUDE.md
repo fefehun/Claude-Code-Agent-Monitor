@@ -10,6 +10,7 @@
 - `client/`: React + Vite UI.
 - `scripts/`: hook installer/handler, import, seed, cleanup utilities. (Update detection lives server-side in `server/lib/update-check.js`; the dashboard never restarts itself — users run the printed command, surfaced in the UI and by `ccam update-check`.)
 - `mcp/`: local MCP server exposing dashboard operations as tools.
+- `agent/`: the CCAM machine agent (outbound WebSocket to `<base>/agent-ws`; mirrors a machine's Claude Code files, reports live processes, serves remote Agent Config / Run / images). Embedded in `vscode-extension/` via `scripts/bundle-agent.js`, standalone as `ccam-agent` (`agent/cli.js`). Server side: `server/lib/agent-hub.js`, `server/lib/machine-mirror.js`, `server/routes/machines.js`.
 - `cli/`: the `ccam` CLI (Commander.js command tree; `bin/ccam.js` is the entry). Conventions in `cli/lib/framework.js`, one module per area in `cli/commands/`, REPL in `cli/repl.js`. No subcommand option may reuse a global option name (`--json`, `--format`, `--server`, `--token`, `--no-color`) — the root would swallow it; `server/__tests__/ccam-cli-framework.test.js` enforces this.
 
 ## Non-negotiable engineering rules

@@ -759,6 +759,17 @@ function readFileSafe(absPath, opts = {}) {
   ) {
     return { error: "only CLAUDE.md is readable from project root" };
   }
+  // Never serve credentials: Claude Code keeps its login token in
+  // `.credentials.json` (and other dot-files) at the root of its home. This
+  // matters most when the read is answered for a remote machine's agent.
+  const claudeRoot = canonicalAllowedPath(path.resolve(getClaudeHome()), [getClaudeHome()]);
+  const base = path.basename(canonical);
+  if (
+    base === ".credentials.json" ||
+    (claudeRoot && path.dirname(canonical) === claudeRoot && base.startsWith("."))
+  ) {
+    return { error: "credential files are not readable" };
+  }
   const r = safeReadText(canonical);
   if (!r) return { error: "file not readable" };
   return { ok: true, file: resolved, ...r };

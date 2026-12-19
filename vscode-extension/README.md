@@ -79,6 +79,38 @@ the token; the dashboard asks for it once in that browser. Run **Claude Code:
 Clear Dashboard Token** to forget it, and clear the setting to return to local
 mode. The server must list its host name in `DASHBOARD_ALLOWED_HOSTS`.
 
+### 5. Machine agent (remote dashboard)
+With a remote **Server Url**, the extension also runs the **CCAM machine agent**
+for this machine. It keeps one outbound WebSocket to `<server>/agent-ws` and
+mirrors this machine's Claude Code transcripts to the dashboard, so the
+Conversation tab, cost, subagents, workflows, and live session status work there
+even though the dashboard runs elsewhere. It also answers the dashboard's
+requests: older history, screenshots, Agent Config, and (when allowed) Run.
+
+1. On the dashboard, set `DASHBOARD_AGENT_TOKEN` (or `DASHBOARD_AGENT_TOKEN_FILE`).
+2. Run **Claude Code: Set Machine Agent Token** and paste that token (SecretStorage).
+3. Install the machine's hooks with
+   `node scripts/install-hooks.js --claude --dashboard-url <server> --hook-token-file <file>`
+   from a repository checkout so the dashboard links its sessions to this machine.
+
+Settings (all machine-scoped):
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `claudeCodeAgentMonitor.agent.enabled` | `true` | Run the agent while a Server Url is set |
+| `claudeCodeAgentMonitor.agent.allowWrite` | `false` | Allow Agent Config edits from the dashboard |
+| `claudeCodeAgentMonitor.agent.allowRun` | `false` | Allow the Run page to start `claude` here |
+| `claudeCodeAgentMonitor.agent.backfillDays` | `2` | Sessions changed this recently upload automatically |
+| `claudeCodeAgentMonitor.agent.projects` | `[]` | Only mirror these project folders (empty = all) |
+| `claudeCodeAgentMonitor.agent.maxFileMb` | `512` | Larger transcripts are not mirrored |
+
+Writes and runs also need the machine's toggle in the dashboard's
+**Settings → Machines**. The status bar shows the agent state; **Claude Code: Show
+Machine Agent Status** prints details. Only one agent runs per Claude home — other
+windows on the same machine stay in standby and take over when it closes. Without
+VS Code (servers, tmux, CI) run the same agent as `ccam-agent` from a repository
+checkout: `ccam-agent --server <url> --token-file <file>`.
+
 ---
 
 ## 📦 Publishing & Development

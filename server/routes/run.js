@@ -66,39 +66,48 @@ function sameOriginGuard(req, res, next) {
 
 router.use(sameOriginGuard);
 
-function isExistingDir(p) {
-  try {
-    return fs.statSync(p).isDirectory();
-  } catch {
-    return false;
-  }
-}
+const runLocal = require("../lib/run-local");
+const agentHub = require("../lib/agent-hub");
+const { isExistingDir } = runLocal;
 
 function sanitiseCwd(input) {
-  if (input == null || input === "") return process.cwd();
-  if (typeof input !== "string") {
-    const e = new Error("cwd must be a string");
-    e.code = "EBADCWD";
-    throw e;
+  return runLocal.sanitiseCwd(input, process.cwd());
+}
+
+/**
+ * Resolve `?machine=` / body.machine for remote runs. Returns null for the
+ * dashboard host, the machine row when it may run Claude remotely, or sends
+ * the error response and returns false.
+ */
+function remoteMachineFor(res, machineId) {
+  if (machineId !== undefined && machineId !== null && typeof machineId !== "string") {
+    res.status(400).json({ error: { code: "EBADREQ", message: "machine must be a single id" } });
+    return false;
   }
-  if (!path.isAbsolute(input)) {
-    const e = new Error("cwd must be an absolute path");
-    e.code = "EBADCWD";
-    throw e;
+  if (typeof machineId !== "string" || !machineId) return null;
+  const row = agentHub.getMachine(machineId);
+  if (!row || row.revoked) {
+    res.status(404).json({ error: { code: "ENOMACHINE", message: "machine not found" } });
+    return false;
   }
-  const resolved = path.resolve(input);
-  if (!isExistingDir(resolved)) {
-    const e = new Error(`cwd does not exist: ${resolved}`);
-    e.code = "EBADCWD";
-    throw e;
+  if (!agentHub.isOnline(machineId)) {
+    res
+      .status(503)
+      .json({ error: { code: "ENOAGENT", message: "the machine's CCAM agent is not connected" } });
+    return false;
   }
-  try {
-    return fs.realpathSync(resolved);
-  } catch {
-    const e = new Error(`cwd is not readable: ${resolved}`);
-    e.code = "EBADCWD";
-    throw e;
+  if (!row.allow_run || !agentHub.agentCapabilities(machineId).run) {
+    res.status(403).json({
+      error: { code: "ERUNDISABLED", message: "remote runs are not enabled for this machine" },
+    });
+    return false;
   }
+  return row;
+}
+
+function agentError(res, err) {
+  const status = err.code === "ENOAGENT" ? 503 : err.code === "ETIMEOUT" ? 504 : err.status || 400;
+  return res.status(status).json({ error: { code: err.code || "EAGENT", message: err.message } });
 }
 
 const ALLOWED_PERMISSION_MODES = new Set(["acceptEdits", "default", "plan", "bypassPermissions"]);
@@ -165,7 +174,43 @@ router.get("/history", (req, res) => {
  *
  * Optional ?q=<substring> filter applied client-side as well.
  */
-router.get("/cwds", (_req, res) => {
+router.get("/cwds", (req, res) => {
+  if (req.query.machine !== undefined && typeof req.query.machine !== "string") {
+    return res
+      .status(400)
+      .json({ error: { code: "EBADREQ", message: "machine must be a single id" } });
+  }
+  if (typeof req.query.machine === "string" && req.query.machine) {
+    // A remote machine's directories cannot be checked from here; offer its
+    // home and the cwds its sessions used. The agent validates on spawn.
+    const row = agentHub.getMachine(req.query.machine);
+    if (!row) {
+      return res.status(404).json({ error: { code: "ENOMACHINE", message: "machine not found" } });
+    }
+    const items = [];
+    const seenRemote = new Set();
+    const add = (kind, p, label) => {
+      if (typeof p !== "string" || !p || seenRemote.has(p)) return;
+      seenRemote.add(p);
+      items.push({ kind, path: p, label: label || p.split(/[\\/]/).filter(Boolean).pop() || p });
+    };
+    const home = agentHub.agentHome(row.id);
+    if (home) add("home", home, "Home");
+    try {
+      const { db } = require("../db");
+      const rows = db
+        .prepare(
+          `SELECT cwd, MAX(started_at) AS last_at FROM sessions
+           WHERE machine_id = ? AND cwd IS NOT NULL AND cwd <> ''
+           GROUP BY cwd ORDER BY last_at DESC LIMIT 30`
+        )
+        .all(row.id);
+      for (const r of rows) add("recent", r.cwd);
+    } catch {
+      /* ignore */
+    }
+    return res.json({ items });
+  }
   const out = [];
   const seen = new Set();
   const push = (kind, p, label) => {
@@ -207,64 +252,43 @@ router.get("/cwds", (_req, res) => {
  * matching paths relative to that cwd. Skips dotdirs, node_modules, build,
  * dist, .git, etc. Substring-matches against `q` case-insensitively.
  */
-router.get("/files", (req, res) => {
+router.get("/files", async (req, res) => {
+  const machine = remoteMachineFor(res, req.query.machine);
+  if (machine === false) return undefined;
+  const q = typeof req.query.q === "string" ? req.query.q : "";
+  if (machine) {
+    try {
+      const result = await agentHub.rpc(machine.id, "run.files", { cwd: req.query.cwd, q });
+      return res.json({ items: Array.isArray(result?.items) ? result.items : [] });
+    } catch (err) {
+      return agentError(res, err);
+    }
+  }
   let cwd;
   try {
     cwd = sanitiseCwd(req.query.cwd);
   } catch (err) {
     return res.status(400).json({ error: { code: err.code, message: err.message } });
   }
-  const q = typeof req.query.q === "string" ? req.query.q.toLowerCase() : "";
-  const SKIP_DIRS = new Set([
-    "node_modules",
-    ".git",
-    "dist",
-    "build",
-    "out",
-    ".next",
-    ".cache",
-    ".vite",
-    "coverage",
-    ".turbo",
-    "target",
-    ".venv",
-    "__pycache__",
-  ]);
-  const MAX_RESULTS = 40;
-  const MAX_VISITED = 5000;
-  const results = [];
-  let visited = 0;
-  const walk = (dir, rel) => {
-    if (results.length >= MAX_RESULTS || visited >= MAX_VISITED) return;
-    let entries;
-    try {
-      entries = fs.readdirSync(dir, { withFileTypes: true });
-    } catch {
-      return;
-    }
-    for (const ent of entries) {
-      if (results.length >= MAX_RESULTS || visited >= MAX_VISITED) return;
-      visited++;
-      if (ent.name.startsWith(".") && ent.name !== ".env" && ent.name !== ".gitignore") continue;
-      if (ent.isDirectory()) {
-        if (SKIP_DIRS.has(ent.name)) continue;
-        walk(path.join(dir, ent.name), rel ? `${rel}/${ent.name}` : ent.name);
-      } else if (ent.isFile()) {
-        const relPath = rel ? `${rel}/${ent.name}` : ent.name;
-        if (!q || relPath.toLowerCase().includes(q)) {
-          results.push(relPath);
-        }
-      }
-    }
-  };
-  walk(cwd, "");
-  results.sort((a, b) => a.length - b.length || a.localeCompare(b));
-  res.json({ items: results.slice(0, MAX_RESULTS) });
+  return res.json({ items: runLocal.listFiles(cwd, q) });
 });
 
-router.get("/binary", (req, res) => {
+router.get("/binary", async (req, res) => {
   const provider = providerOf(req.query.provider);
   const binary = provider === "codex" ? "codex" : "claude";
+  const machine = remoteMachineFor(res, req.query.machine);
+  if (machine === false) return undefined;
+  if (machine) {
+    if (provider !== "claude") {
+      return res.json({ found: false, path: null, provider });
+    }
+    try {
+      const result = await agentHub.rpc(machine.id, "run.binary", {});
+      return res.json({ found: !!result?.found, path: result?.path || null, provider });
+    } catch (err) {
+      return agentError(res, err);
+    }
+  }
   // Surface whether the selected CLI is on PATH so the UI can show a helpful error
   // before the user clicks Run. We don't actually invoke it — just let the
   // user know the spawn will work.
@@ -398,11 +422,27 @@ router.post("/", (req, res) => {
   if (!prompt.trim() && !(mode === "conversation" && resumeSessionId)) {
     return res.status(400).json({ error: { code: "EBADPROMPT", message: "prompt is required" } });
   }
+  const machine = remoteMachineFor(res, body.machine);
+  if (machine === false) return undefined;
+  if (machine && provider !== "claude") {
+    return res.status(400).json({
+      error: { code: "EREMOTEPROVIDER", message: "remote runs support Claude Code only" },
+    });
+  }
   let cwd;
-  try {
-    cwd = sanitiseCwd(body.cwd);
-  } catch (err) {
-    return res.status(400).json({ error: { code: err.code, message: err.message } });
+  if (machine) {
+    if (typeof body.cwd !== "string" || !/^([A-Za-z]:[\\/]|\/)/.test(body.cwd)) {
+      return res
+        .status(400)
+        .json({ error: { code: "EBADCWD", message: "cwd must be an absolute path" } });
+    }
+    cwd = body.cwd;
+  } else {
+    try {
+      cwd = sanitiseCwd(body.cwd);
+    } catch (err) {
+      return res.status(400).json({ error: { code: err.code, message: err.message } });
+    }
   }
   try {
     if (totalLiveCount() >= claudeRuns.getMaxConcurrent()) {
@@ -422,6 +462,7 @@ router.post("/", (req, res) => {
       resumeSessionId,
       effort,
       sandbox,
+      machineId: machine ? machine.id : null,
     });
     return res.status(201).json(spawnerFor(provider).getRun(handle.id));
   } catch (err) {

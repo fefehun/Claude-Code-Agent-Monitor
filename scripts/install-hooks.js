@@ -108,10 +108,48 @@ function normalizeDashboardPort(value) {
   return port;
 }
 
-function makeHookEntry(hookType, dashboardPort = null) {
-  const portAssignment = dashboardPort
-    ? `process.env.CLAUDE_DASHBOARD_PORT='${dashboardPort}';`
-    : "";
+// Characters that could break out of the generated `node -e "…'value'…"`
+// command (shell double quotes, JS single quotes) are refused outright.
+const UNSAFE_COMMAND_CHARS = /['"`$%\\\s]/;
+
+/**
+ * Validate the remote-dashboard options for a machine whose hooks report to a
+ * dashboard on another host: `url` must be HTTPS (plain HTTP only for
+ * loopback) and `tokenFile` an absolute path. Windows paths are normalized to
+ * forward slashes, which Node accepts. Returns null when neither is given.
+ */
+function normalizeRemoteHookTarget({ url, tokenFile } = {}) {
+  if (!url && !tokenFile) return null;
+  if (!url || !tokenFile) {
+    throw new Error("--dashboard-url and --hook-token-file must be given together.");
+  }
+  let parsed;
+  try {
+    parsed = new URL(String(url));
+  } catch {
+    throw new Error("--dashboard-url must be a valid URL.");
+  }
+  const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(parsed.hostname);
+  if (parsed.protocol !== "https:" && !(parsed.protocol === "http:" && loopback)) {
+    throw new Error("--dashboard-url must use HTTPS.");
+  }
+  const cleanUrl = parsed.toString().replace(/\/+$/, "");
+  const file = String(tokenFile).replace(/\\/g, "/");
+  if (!path.isAbsolute(file) && !/^[A-Za-z]:\//.test(file)) {
+    throw new Error("--hook-token-file must be an absolute path.");
+  }
+  if (UNSAFE_COMMAND_CHARS.test(cleanUrl) || UNSAFE_COMMAND_CHARS.test(file)) {
+    throw new Error("--dashboard-url / --hook-token-file contain unsupported characters.");
+  }
+  return { url: cleanUrl, tokenFile: file };
+}
+
+function makeHookEntry(hookType, dashboardPort = null, remote = null) {
+  const portAssignment =
+    (dashboardPort ? `process.env.CLAUDE_DASHBOARD_PORT='${dashboardPort}';` : "") +
+    (remote
+      ? `process.env.CCAM_DASHBOARD_URL='${remote.url}';process.env.CCAM_HOOK_TOKEN_FILE='${remote.tokenFile}';`
+      : "");
   const entry = {
     hooks: [
       {
@@ -178,13 +216,19 @@ function getClaudeHookStatus() {
   }
 }
 
-function installHooks(silent = false, { automatic = false, dashboardPort = null } = {}) {
+function installHooks(
+  silent = false,
+  { automatic = false, dashboardPort = null, remote = null } = {}
+) {
   if (automatic && envFlag("CCAM_NO_AUTO_HOOKS")) return false;
   const resolvedDashboardPort = normalizeDashboardPort(dashboardPort);
+  const remoteTarget = normalizeRemoteHookTarget(remote || {});
   // Host-only guard (issue #193): never write a container-internal handler path
   // into a (potentially bind-mounted) host settings file. Honors an explicit
   // opt-out for the rare case of running Claude Code inside this same container.
-  if (isInsideContainer() && !envFlag("CCAM_ALLOW_CONTAINER_HOOKS")) {
+  // A remote-dashboard install is exempt: it runs on the machine (or in the
+  // container) where Claude Code itself runs, with that machine's own paths.
+  if (!remoteTarget && isInsideContainer() && !envFlag("CCAM_ALLOW_CONTAINER_HOOKS")) {
     if (!silent) console.error(containerRefusalMessage());
     return false;
   }
@@ -210,7 +254,7 @@ function installHooks(silent = false, { automatic = false, dashboardPort = null 
     if (!settings.hooks[hookType]) settings.hooks[hookType] = [];
 
     const existing = settings.hooks[hookType].findIndex(isOurEntry);
-    const entry = makeHookEntry(hookType, resolvedDashboardPort);
+    const entry = makeHookEntry(hookType, resolvedDashboardPort, remoteTarget);
 
     if (existing >= 0) {
       settings.hooks[hookType][existing] = entry;
@@ -233,6 +277,9 @@ function installHooks(silent = false, { automatic = false, dashboardPort = null 
       console.log(
         `Hook target: http://127.0.0.1:${resolvedDashboardPort} (embedded explicit override)`
       );
+    }
+    if (remoteTarget) {
+      console.log(`Hook target: ${remoteTarget.url} (token file ${remoteTarget.tokenFile})`);
     }
     console.log("Claude Code hooks configured. Start a new Claude Code session to begin tracking.");
   }
@@ -349,9 +396,27 @@ function confirmOverwrite(selected) {
   });
 }
 
+function optionValue(args, name) {
+  const equalsArg = args.find((arg) => arg.startsWith(`${name}=`));
+  if (equalsArg) return equalsArg.slice(name.length + 1);
+  const index = args.indexOf(name);
+  if (index < 0) return null;
+  if (index === args.length - 1 || args[index + 1].startsWith("--")) {
+    throw new Error(`${name} requires a value.`);
+  }
+  return args[index + 1];
+}
+
 async function runInteractiveInstall() {
   const args = process.argv.slice(2);
-  const selected = selectedFromArgs(args) || (await chooseHookProviders());
+  const remote = normalizeRemoteHookTarget({
+    url: optionValue(args, "--dashboard-url"),
+    tokenFile: optionValue(args, "--hook-token-file"),
+  });
+  const selected = selectedFromArgs(args) || (remote ? ["claude"] : await chooseHookProviders());
+  if (remote && selected.includes("codex")) {
+    throw new Error("--dashboard-url currently supports Claude Code hooks only (use --claude).");
+  }
   const dashboardPort = dashboardPortFromArgs(args);
   if (!(await confirmOverwrite(selected))) {
     console.log("Hook installation cancelled. No configuration was changed.");
@@ -359,7 +424,7 @@ async function runInteractiveInstall() {
   }
   const results = [];
   if (selected.includes("claude")) {
-    results.push({ provider: "claude", ok: installHooks(false, { dashboardPort }) });
+    results.push({ provider: "claude", ok: installHooks(false, { dashboardPort, remote }) });
   }
   if (selected.includes("codex")) {
     const result = require("./install-codex-hooks").installCodexHooks({
@@ -382,4 +447,11 @@ if (require.main === module) {
     });
 }
 
-module.exports = { installHooks, getClaudeHookStatus, isInsideContainer, runInteractiveInstall };
+module.exports = {
+  installHooks,
+  getClaudeHookStatus,
+  isInsideContainer,
+  makeHookEntry,
+  normalizeRemoteHookTarget,
+  runInteractiveInstall,
+};

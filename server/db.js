@@ -1340,6 +1340,45 @@ try {
   db.prepare("ALTER TABLE sessions ADD COLUMN repo_remote_url TEXT").run();
 }
 
+// Machine-agent deployments (server/lib/agent-hub.js): the CCAM agent on each
+// machine mirrors its Claude Code files to the dashboard. A session whose hooks
+// name a machine is tagged with it so transcript reads, liveness and remote
+// operations are routed to that machine's mirror and agent. NULL keeps every
+// existing local / SSH / remote-push session on its original code paths.
+try {
+  db.prepare("SELECT machine_id FROM sessions LIMIT 1").get();
+} catch {
+  db.prepare("ALTER TABLE sessions ADD COLUMN machine_id TEXT").run();
+}
+// (machines.secret_hash is added below for databases created before it existed.)
+db.exec(`
+  CREATE INDEX IF NOT EXISTS idx_sessions_machine ON sessions(machine_id) WHERE machine_id IS NOT NULL;
+  CREATE TABLE IF NOT EXISTS machines (
+    id TEXT PRIMARY KEY,
+    hostname TEXT,
+    label TEXT,
+    platform TEXT,
+    claude_home TEXT,
+    projects_dir TEXT,
+    agent_version TEXT,
+    capabilities TEXT,
+    allow_write INTEGER NOT NULL DEFAULT 0,
+    allow_run INTEGER NOT NULL DEFAULT 0,
+    revoked INTEGER NOT NULL DEFAULT 0,
+    editor_url_template TEXT,
+    secret_hash TEXT,
+    last_hook_at TEXT,
+    last_seen_at TEXT,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+  );
+`);
+try {
+  db.prepare("SELECT secret_hash FROM machines LIMIT 1").get();
+} catch {
+  db.prepare("ALTER TABLE machines ADD COLUMN secret_hash TEXT").run();
+}
+
 // Dashboard run records predate provider-aware launching. Keep existing rows
 // as Claude Code runs and add the Codex-specific sandbox metadata without
 // rebuilding the table, preserving installed users' run history.
@@ -1896,6 +1935,11 @@ const stmts = {
   // rollout. The byte cursors move with it in codex-ingest before this pointer
   // changes, so a later watcher pass continues from the accounted offset.
   replaceSessionTranscriptPath: db.prepare("UPDATE sessions SET transcript_path = ? WHERE id = ?"),
+  // First machine wins, like repo_remote_url: a hook cannot move a session to
+  // another machine's mirror after the fact.
+  setSessionMachine: db.prepare(
+    "UPDATE sessions SET machine_id = ? WHERE id = ? AND (machine_id IS NULL OR machine_id = '')"
+  ),
   // Tag a session with the machine it was collected from (see remote-sync.js).
   // Remote-pulled sessions are stamped after the shared importer runs over the
   // per-source staging dir; local sessions keep the 'local' default.

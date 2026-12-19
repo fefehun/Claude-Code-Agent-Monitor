@@ -28,8 +28,9 @@ const {
   logicalPath,
 } = require("../lib/snapshot-store");
 const {
-  getClaudeHome,
-  getProjectsDir,
+  getAllProjectsDirs,
+  getMachinesDir,
+  resolveAgentTranscriptInDir,
   getTranscriptPath,
   getSubagentTranscriptPath,
   getSnapshotTranscriptPath,
@@ -756,10 +757,7 @@ router.get("/:id/transcripts", async (req, res) => {
   const dbAgents = stmts.listAgentsBySession.all(req.params.id) || [];
 
   // Main session transcript (live, else the durable import-time snapshot)
-  const mainPath =
-    getTranscriptPath(req.params.id, session.cwd) ||
-    findTranscriptPath(req.params.id) ||
-    getSnapshotTranscriptPath(req.params.id);
+  const mainPath = resolveSessionTranscriptPath(session, req.params.id, "main", null);
   if (mainPath && fs.existsSync(mainPath)) {
     // Main agent database ID format: <sessionId>-main
     const mainDbAgent = dbAgents.find((a) => a.type === "main");
@@ -776,15 +774,16 @@ router.get("/:id/transcripts", async (req, res) => {
   const encoded = session.cwd ? session.cwd.replace(/[^a-zA-Z0-9]/g, "-") : null;
   const subagentDirs = [];
 
-  // Direct path
+  // Direct path (local projects dir first, then CCAM agent machine mirrors)
   if (encoded) {
-    const directDir = path.join(getProjectsDir(), encoded, req.params.id, "subagents");
-    if (fs.existsSync(directDir)) subagentDirs.push(directDir);
+    for (const projectsDir of getAllProjectsDirs()) {
+      const directDir = path.join(projectsDir, encoded, req.params.id, "subagents");
+      if (fs.existsSync(directDir)) subagentDirs.push(directDir);
+    }
   }
 
   // Fallback: scan all project directories when direct path doesn't exist
-  if (subagentDirs.length === 0) {
-    const projectsDir = path.join(getClaudeHome(), "projects");
+  for (const projectsDir of subagentDirs.length === 0 ? getAllProjectsDirs() : []) {
     if (fs.existsSync(projectsDir)) {
       try {
         for (const d of fs.readdirSync(projectsDir, { withFileTypes: true })) {
@@ -796,6 +795,15 @@ router.get("/:id/transcripts", async (req, res) => {
         /* ignore */
       }
     }
+  }
+
+  // Only this session's own data (see scopeTranscriptPath); a machine
+  // session's subagents sit next to its mirrored main transcript.
+  if (session.machine_id && mainPath) {
+    subagentDirs.unshift(path.join(path.dirname(mainPath), req.params.id, "subagents"));
+  }
+  for (let i = subagentDirs.length - 1; i >= 0; i--) {
+    if (!scopeTranscriptPath(subagentDirs[i], session)) subagentDirs.splice(i, 1);
   }
 
   // The durable snapshot keeps subagent transcripts after Claude Code prunes
@@ -1009,8 +1017,28 @@ function inlineClaudeImage(block) {
   );
 }
 
+function isUnderDir(p, dir) {
+  const resolved = path.resolve(p);
+  const root = path.resolve(dir);
+  return resolved === root || resolved.startsWith(root + path.sep);
+}
+
+/**
+ * Keep transcript lookups inside the session's own data: a machine session
+ * (CCAM agent) may only read its machine's mirror or the durable snapshot; a
+ * dashboard-host session never reads any machine mirror. Returns `p` or null.
+ */
+function scopeTranscriptPath(p, session) {
+  if (!p) return null;
+  const inMirrors = isUnderDir(p, getMachinesDir());
+  if (!session.machine_id) return inMirrors ? null : p;
+  if (inMirrors) return isUnderDir(p, path.join(getMachinesDir(), session.machine_id)) ? p : null;
+  return isUnderDir(p, getTranscriptSnapshotDir()) ? p : null;
+}
+
 /** Resolve only the exact transcript selected by the reader/image request. */
 function resolveSessionTranscriptPath(session, sessionId, agentId, runId) {
+  const scoped = (p) => scopeTranscriptPath(p, session);
   if (session.provider === "codex") {
     return session.transcript_path && fs.existsSync(session.transcript_path)
       ? session.transcript_path
@@ -1032,15 +1060,33 @@ function resolveSessionTranscriptPath(session, sessionId, agentId, runId) {
     }
     return pickMoreComplete(liveMain, getCursorSnapshotPath(sessionId));
   }
+  if (session.machine_id) {
+    // Machine sessions: the stored transcript path is the mirror copy.
+    const main = scoped(
+      session.transcript_path && fs.existsSync(session.transcript_path)
+        ? session.transcript_path
+        : null
+    );
+    if (agentId && agentId !== "main") {
+      const subDir = main ? path.join(path.dirname(main), sessionId, "subagents") : null;
+      return pickMoreComplete(
+        scoped(subDir ? resolveAgentTranscriptInDir(subDir, agentId, runId) : null),
+        getSnapshotSubagentTranscriptPath(sessionId, agentId, runId)
+      );
+    }
+    return pickMoreComplete(main, getSnapshotTranscriptPath(sessionId));
+  }
   if (agentId && agentId !== "main") {
     return pickMoreComplete(
-      getSubagentTranscriptPath(sessionId, session.cwd, agentId, runId) ||
-        findSubagentTranscriptPath(sessionId, agentId, runId),
+      scoped(
+        getSubagentTranscriptPath(sessionId, session.cwd, agentId, runId) ||
+          findSubagentTranscriptPath(sessionId, agentId, runId)
+      ),
       getSnapshotSubagentTranscriptPath(sessionId, agentId, runId)
     );
   }
   return pickMoreComplete(
-    getTranscriptPath(sessionId, session.cwd) || findTranscriptPath(sessionId),
+    scoped(getTranscriptPath(sessionId, session.cwd) || findTranscriptPath(sessionId)),
     getSnapshotTranscriptPath(sessionId)
   );
 }
@@ -2004,6 +2050,29 @@ router.get("/:id/transcript-image", async (req, res) => {
     const imagePath = textBlocks.flatMap(transcriptImagePaths)[index];
     if (!imagePath) {
       return res.status(404).json({ error: { code: "NOT_FOUND", message: "Image not found" } });
+    }
+    // A machine session's screenshot lives on that machine: its CCAM agent
+    // serves it after checking the path is referenced by this session.
+    if (session.machine_id && !fs.existsSync(imagePath)) {
+      const agentHub = require("../lib/agent-hub");
+      const image = await agentHub.rpc(
+        session.machine_id,
+        "image.read",
+        { session_id: session.id, path: imagePath },
+        { timeoutMs: 30_000 }
+      );
+      const remoteMime = STORED_TRANSCRIPT_IMAGE_MIME.get(path.extname(imagePath).toLowerCase());
+      const bytes = Buffer.from(String(image?.data || ""), "base64");
+      if (!remoteMime || !bytes.length || bytes.length > MAX_STORED_TRANSCRIPT_IMAGE_BYTES) {
+        return res.status(404).json({ error: { code: "NOT_FOUND", message: "Image not found" } });
+      }
+      res.set({
+        "Cache-Control": "private, max-age=300",
+        "Content-Type": remoteMime,
+        "Content-Length": String(bytes.length),
+        "X-Content-Type-Options": "nosniff",
+      });
+      return res.end(bytes);
     }
     const realPath = fs.realpathSync(imagePath);
     const mime = STORED_TRANSCRIPT_IMAGE_MIME.get(path.extname(realPath).toLowerCase());

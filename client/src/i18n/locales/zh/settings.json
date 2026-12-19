@@ -14,7 +14,8 @@
     "remote": "只能打开此计算机上的会话。请通过 localhost 访问 CCAM。",
     "missingFolder": "此会话没有受支持的绝对工作目录路径。",
     "hint": "保存在此浏览器中。请先安装编辑器，并允许浏览器打开其链接。仅打开文件夹，不会打开 Agent 对话。文件夹必须存在于此计算机上；CCAM 无法检测缺失的文件夹或未安装的编辑器。",
-    "saveFailed": "无法保存编辑器。请启用浏览器存储后重试。"
+    "saveFailed": "无法保存编辑器。请启用浏览器存储后重试。",
+    "remoteMachine": "请在 设置 › 机器 中为此会话所在的机器设置“在编辑器中打开”的链接。"
   },
   "subtitle": "管理定价、通知、数据和钩子",
   "exportData": "导出数据",
@@ -188,7 +189,8 @@
       "preserveNote": "必须至少选择一个产品。",
       "install": "安装所选钩子",
       "failed": "无法安装所选钩子。"
-    }
+    },
+    "remoteMachines": "来自 {{count}} 台机器的远程钩子"
   },
   "notifications": {
     "title": "通知",
@@ -656,5 +658,45 @@
     "remoteSourceBadgeTitle": "从远程机器收集",
     "retryLastError": "正在重试。上次错误："
   },
-  "cursorPathsNote": "Cursor 已包含在 Claude Code 仪表板范围内。本地历史会自动从 ~/.cursor 发现并创建快照；仅同步 Claude 的 SSH 导入不会同步远程 Cursor 文件夹。"
+  "cursorPathsNote": "Cursor 已包含在 Claude Code 仪表板范围内。本地历史会自动从 ~/.cursor 发现并创建快照；仅同步 Claude 的 SSH 导入不会同步远程 Cursor 文件夹。",
+  "machines": {
+    "title": "机器",
+    "description": "通过 CCAM agent 或远程钩子向此仪表盘报告的机器。agent 会把每台机器的 Claude Code 转录镜像到这里（会话内容、成本、子代理、工作流、实时状态），并响应仪表盘的请求。",
+    "setupTitle": "连接机器",
+    "setupServer": "在仪表盘上设置 DASHBOARD_AGENT_TOKEN（或 DASHBOARD_AGENT_TOKEN_FILE）。",
+    "setupExtension": "在该机器的 VS Code 中设置 Claude Code Agent Monitor › Server Url，并运行“Claude Code: Set Machine Agent Token”。",
+    "setupCli": "没有 VS Code 时，在 Claude Code 旁运行 ccam-agent --server <url> --token-file <file>。",
+    "loading": "正在加载机器…",
+    "empty": "尚无机器连接。",
+    "online": "Agent 在线",
+    "offline": "Agent 离线",
+    "hooksOnly": "仅钩子 — 尚无 agent",
+    "revoked": "已吊销",
+    "agentVersion": "agent {{version}}",
+    "lastSeen": "最后在线 {{time}}",
+    "lastHook": "最后一次钩子 {{time}}",
+    "liveProcesses_one": "{{count}} 个运行中的 claude 进程",
+    "liveProcesses_other": "{{count}} 个运行中的 claude 进程",
+    "allowWrite": "允许写入 Agent 配置",
+    "allowRun": "允许从运行页面启动",
+    "agentWriteOn": "agent 允许在此机器上写入。",
+    "agentWriteOff": "agent 本身不允许写入（agent.allowWrite / --allow-write）。",
+    "agentRunOn": "agent 允许在此机器上运行。",
+    "agentRunOff": "agent 本身不允许运行（agent.allowRun / --allow-run）。",
+    "label": "名称",
+    "editorTemplate": "在编辑器中打开的链接",
+    "editorTemplateHint": "可选。{path} 会替换为会话文件夹，例如 vscode://vscode-remote/ssh-remote+my-host{path} 或 https://code.example.com/?folder={path}。",
+    "save": "保存",
+    "syncHistory": "同步历史",
+    "syncHistoryHint": "上传并导入此机器较早的 Claude Code 会话",
+    "sync_uploading": "正在上传历史…",
+    "sync_importing": "正在导入历史…",
+    "syncDone": "历史已同步：导入 {{imported}} 个，关联 {{tagged}} 个会话。",
+    "syncError": "历史同步失败：{{message}}",
+    "revoke": "吊销",
+    "restore": "恢复",
+    "forget": "移除",
+    "forgetTitle": "移除此机器？",
+    "forgetMessage": "{{name}} 将从列表中移除，其 agent 会断开连接。它的会话仍保留在仪表盘中。"
+  }
 }

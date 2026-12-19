@@ -196,5 +196,11 @@
     "placeholder": "粘贴令牌",
     "storageNote": "令牌仅保存在此浏览器中。保存后页面将重新加载。",
     "save": "保存并重新加载"
+  },
+  "machineSelect": {
+    "label": "机器",
+    "host": "仪表盘主机",
+    "online": "agent 在线",
+    "offline": "agent 离线"
   }
 }

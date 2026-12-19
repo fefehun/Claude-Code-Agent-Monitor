@@ -99,6 +99,7 @@ Un panel profesional para rastrear sesiones, herramientas, historial de conversa
 - [Tabby — Compañero de gato flotante](#tabby--compañero-de-gato-flotante)
 - [Señales de sonido](#señales-de-sonido)
 - [Modal de estado de conexión](#modal-de-estado-de-conexión)
+- [Monitorización multimáquina (agente CCAM)](#monitorización-multimáquina-agente-ccam)
 - [Extensión de VS Code](#extensión-de-vs-code)
 - [Aplicación de escritorio (macOS y Windows)](#aplicación-de-escritorio-macos-y-windows)
 - [Almacenamiento de datos](#almacenamiento-de-datos)
@@ -342,6 +343,7 @@ El panel cubre todo el ciclo de vida de los agentes locales. Los contratos opera
 | **Detección de sesiones preexistentes** | La importación al iniciar marca como activas las transcripciones modificadas recientemente. Los eventos Stop posteriores reactivan las sesiones importadas completadas o abandonadas antes de actualizarlas. |
 | **Sincronización continua de proyectos** | Un barrido inicial inmediato, un watcher del sistema de archivos con debounce y el sondeo `DASHBOARD_SESSION_SYNC_MS`, predeterminado en 30 segundos, comparten una caché de mtime y una exploración combinada. Solo se vuelven a analizar archivos nuevos o ampliados, con un alcance de watcher seguro en Linux y emisiones de sesión en vivo. |
 | **Fuentes de datos remotas** | Las fuentes SSH replican de forma independiente los homes de Claude y Codex mediante `scp` o `tar` de WSL, etiquetan `sessions.source`, concilian el ciclo de vida y se mantienen saludables si cualquiera de los proveedores funciona. El polling predeterminado es de 15 segundos y el fallback obsoleto solo afecta al proveedor que falló. Las credenciales permanecen con el SSH del host. |
+| **Monitorización multimáquina (agente CCAM)** | Un agente de máquina, integrado en la extensión de VS Code o ejecutado como `ccam-agent`, mantiene un único WebSocket saliente (`/agent-ws`, `DASHBOARD_AGENT_TOKEN`) hacia un panel remoto. Replica las transcripciones de Claude Code de la máquina, informa de los procesos `claude` activos y responde a las solicitudes del panel, de modo que Conversación, costo, subagentes, flujos, estado, imágenes, Configuración del agente y Ejecutar funcionan para cada máquina. Las escrituras y ejecuciones requieren tanto un interruptor por máquina en el panel como la aceptación explícita del propio agente. |
 | **Ingesta push remota** | `POST /api/hooks/ingest-batch` envía totales de sesión y eventos desde máquinas tras NAT, mientras que `POST /api/hooks/ingest-transcript` añade JSONL del agente principal y subagentes con offsets verificados para títulos, historial, tokens e importación de subagentes. Ambos permanecen deshabilitados hasta configurar `REMOTE_PUSH_TOKEN` o `REMOTE_PUSH_TOKEN_FILE`, y rechazan credenciales en query strings y sesiones locales. `ingest-transcript` autentica antes de ejecutar su analizador ampliado. |
 | **Diseño adaptable** | Los diseños móviles apilan cuadrículas, permiten desplazar tablas anchas y contraen la navegación. |
 | **Localización de la interfaz** | Inglés, chino, vietnamita, coreano y español cubren el texto de la interfaz, las etiquetas de accesibilidad, las explicaciones y tooltips de flujos, la orientación sobre precios de modelos, los homes de proveedores y el Historial de importaciones. |
@@ -651,6 +653,14 @@ flowchart LR
 | `DASHBOARD_ENV_PATH` | repo `.env` | Archivo dotenv escribible usado para guardar sobreescrituras de homes de proveedores. Los contenedores usan `/app/config/.env` de forma predeterminada. |
 | `CCAM_DASHBOARD_URL` | localhost discovery | Destino remoto de hooks. Las URL que no usan loopback requieren HTTPS y un token de hooks. |
 | `CCAM_HOOK_TOKEN` / `CCAM_HOOK_TOKEN_FILE` | unset | Credencial del cliente de hooks enviada como `x-ccam-hook-token`. |
+| `DASHBOARD_AGENT_TOKEN` / `DASHBOARD_AGENT_TOKEN_FILE` | unset | Habilita el hub de agentes de máquina CCAM en `<base>/agent-ws` (solo cabecera Bearer). Si no está definido, las actualizaciones de conexión de los agentes reciben 503. |
+| `DASHBOARD_AGENT_MAX_FILE_MB` | `512` | Tamaño máximo replicado, en MiB, de un archivo de máquina. |
+| `DASHBOARD_AGENT_MAX_MACHINE_GB` | `50` | Cuota de réplica en GiB por máquina. |
+| `DASHBOARD_AGENT_MAX_MACHINES` | `200` | Número máximo de máquinas registradas. |
+| `CCAM_STATE_DIR` | `~/.ccam/machines` | Dónde guarda una máquina monitorizada su id de máquina CCAM, su secreto y el bloqueo del agente. |
+| `CCAM_AGENT_TOKEN` / `CCAM_AGENT_TOKEN_FILE` | unset | Credencial de `ccam-agent` (el `DASHBOARD_AGENT_TOKEN` del panel). |
+| `CCAM_AGENT_ALLOW_WRITE` / `CCAM_AGENT_ALLOW_RUN` | off | Aceptación explícita de `ccam-agent` para escrituras remotas de Configuración del agente / lanzamientos de Ejecutar en esa máquina. |
+| `CCAM_AGENT_PROJECTS` | all | Directorios de trabajo de proyectos, separados por comas, que replica `ccam-agent`. |
 
 Para probar una subruta en local, añade `DASHBOARD_BASE_URL=/dashboard` al archivo `.env` de la raíz del repositorio, ejecuta `npm run dev` y abre `http://localhost:5173/dashboard/`. Para servir la UI compilada en local, añade también `NODE_ENV=production` a `.env`, ejecuta `npm run build` seguido de `npm start` y abre `http://localhost:4820/dashboard/`. Si los servidores muestran otros puertos, usa esos valores. Todo proxy inverso debe reenviar el prefijo sin modificarlo.
 
@@ -1582,6 +1592,21 @@ Haga clic en la píldora **En vivo** / **Desconectado** en el pie de página de 
 
 ---
 
+## Monitorización multimáquina (agente CCAM)
+
+Un solo panel puede monitorizar Claude Code en muchas máquinas — portátiles, servidores y espacios de trabajo de code-server o Dev Container —, incluso cuando se ejecuta en un contenedor en otro host. Cada máquina necesita dos cosas: hooks que informen de los eventos al panel por HTTPS y el **agente de máquina CCAM**, que mantiene un único WebSocket saliente hacia `<dashboard>/agent-ws`. Ninguna máquina abre un puerto de entrada.
+
+El agente replica los archivos `projects/` de Claude Code de la máquina (transcripciones principales y de subagentes, `.meta.json`, diarios de flujos) en `<data dir>/machines/<machine id>/projects` con anexados verificados por offset, de modo que todas las funciones basadas en transcripciones funcionan para las sesiones remotas: Conversación, tokens y costo, modelo, títulos, subagentes, progreso de tareas, compactaciones, detección de errores de API y de interrupciones con Esc, y flujos. Informa de qué procesos `claude` están vivos, lo que determina la actividad de las sesiones de esa máquina. Bajo solicitud, sube sesiones antiguas, sirve las capturas de pantalla referenciadas por una sesión, ejecuta operaciones de Configuración del agente e inicia `claude` para la página Ejecutar.
+
+1. **Panel:** define `DASHBOARD_TOKEN`, `DASHBOARD_HOOK_TOKEN` y `DASHBOARD_AGENT_TOKEN` (o sus variantes `_FILE`), sírvelo por HTTPS con actualizaciones WebSocket en `/ws` y `/agent-ws`, e incluye su nombre de host en `DASHBOARD_ALLOWED_HOSTS`.
+2. **Hooks en cada máquina:** `node scripts/install-hooks.js --claude --dashboard-url https://monitor.example.com --hook-token-file /path/to/hook-token`. El gestor identifica la máquina con un id y un secreto guardados en `~/.ccam/machines/` (se cambia con `CCAM_STATE_DIR`) para que el panel vincule cada sesión con la réplica de esa máquina. El panel fija el secreto en el primer contacto, de modo que quien tenga los tokens compartidos no puede suplantar a otra máquina.
+3. **Agente en cada máquina:** en VS Code, define `claudeCodeAgentMonitor.serverUrl` y ejecuta **Claude Code: Set Machine Agent Token**; la extensión ejecuta el agente mientras esa ventana esté abierta. Sin VS Code, ejecuta `ccam-agent --server https://monitor.example.com --token-file /path/to/agent-token` (por ejemplo, como servicio).
+
+**Configuración → Máquinas** muestra cada máquina con el estado de su agente, el número de procesos activos y sus permisos. Las escrituras remotas de Configuración del agente y los lanzamientos de Ejecutar requieren tanto el interruptor de la máquina en el panel como la aceptación explícita del propio agente (`agent.allowWrite` / `agent.allowRun` en VS Code, `--allow-write` / `--allow-run` para `ccam-agent`). **Sincronizar historial** sube e importa las sesiones antiguas, **Revocar** desconecta una máquina y una plantilla de **Enlace Abrir en el editor** (por ejemplo `vscode://vscode-remote/ssh-remote+host{path}`) abre las carpetas de sesiones remotas. Las páginas Configuración del agente y Ejecutar incorporan un selector de máquina.
+
+> [!NOTE]
+> Las sesiones modificadas en los últimos dos días se replican automáticamente (`agent.backfillDays` / `--backfill-days`); limita la réplica a proyectos seleccionados con `agent.projects` / `--project`, y se omiten los archivos que superen `agent.maxFileMb` / `--max-file-mb` (512 MB por defecto). Se ejecuta un agente por cada home de Claude; las ventanas adicionales de VS Code quedan en espera. Las ejecuciones remotas solo aceptan los flags propios de la página Ejecutar (nunca `bypassPermissions`), la configuración del agente nunca entrega `.credentials.json` y una máquina revocada sigue en la lista hasta que se restaura.
+
 ## Extensión de VS Code
 
 El **Monitor de Agentes del Código Claude** está disponible como una extensión de VS Code de primera clase, lo que le permite monitorear sus agentes de IA sin salir de su editor.
@@ -1605,7 +1630,7 @@ El **Monitor de Agentes del Código Claude** está disponible como una extensió
 
 #### Panel remoto
 
-Define `claudeCodeAgentMonitor.serverUrl` en la configuración de VS Code (por ejemplo `https://agent-monitor.example.com`) y ejecuta **Claude Code: Set Dashboard Token**; el token se guarda en VS Code SecretStorage. La barra lateral, la barra de estado y la pestaña del panel usan entonces ese servidor en lugar de los puertos locales 5173 / 4820. Deja la opción vacía para mantener el comportamiento local.
+Define `claudeCodeAgentMonitor.serverUrl` en la configuración de VS Code (por ejemplo `https://agent-monitor.example.com`) y ejecuta **Claude Code: Set Dashboard Token**; el token se guarda en VS Code SecretStorage. La barra lateral, la barra de estado y la pestaña del panel usan entonces ese servidor en lugar de los puertos locales 5173 / 4820. Deja la opción vacía para mantener el comportamiento local. Con un servidor remoto, la extensión también ejecuta el [agente de máquina CCAM](#monitorización-multimáquina-agente-ccam) una vez que **Claude Code: Set Machine Agent Token** ha guardado el `DASHBOARD_AGENT_TOKEN`; su estado aparece en la barra de estado.
 
 Para la configuración detallada del desarrollador, consulte los directorios [.vscode](./.vscode) y [vscode-extension](./vscode-extension).
 

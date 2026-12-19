@@ -271,7 +271,8 @@ function scheduleReap(id) {
  * @returns handle
  */
 function spawnRun(args) {
-  const { prompt, mode, cwd, model, permissionMode, resumeSessionId, effort } = args || {};
+  const { prompt, mode, cwd, model, permissionMode, resumeSessionId, effort, machineId } =
+    args || {};
   if (typeof prompt !== "string") {
     throw makeErr("EBADPROMPT", "prompt is required");
   }
@@ -310,16 +311,29 @@ function spawnRun(args) {
   const argv = buildArgv({ prompt, mode, model, permissionMode, resumeSessionId, effort });
   // cross-spawn handles the Windows `.cmd` shim safely (see the require above);
   // deliberately no `shell` option, so argv is never parsed by cmd.exe.
-  const child = spawn("claude", argv, {
-    env: cleanSpawnEnv(),
-    cwd: cwd || process.cwd(),
-    stdio: ["pipe", "pipe", "pipe"],
-    windowsHide: true,
-  });
+  // Remote runs (Run page with a machine selected) execute on that machine
+  // through its CCAM agent; the adapter behaves like a ChildProcess.
+  let child;
+  if (machineId) {
+    const { RemoteChild } = require("./remote-child");
+    try {
+      child = new RemoteChild(require("./agent-hub"), machineId, { argv, cwd });
+    } catch (err) {
+      throw makeErr(err.code || "ENOAGENT", err.message);
+    }
+  } else {
+    child = spawn("claude", argv, {
+      env: cleanSpawnEnv(),
+      cwd: cwd || process.cwd(),
+      stdio: ["pipe", "pipe", "pipe"],
+      windowsHide: true,
+    });
+  }
 
   const handle = {
     id,
     provider: "claude",
+    machineId: machineId || null,
     pid: child.pid || null,
     mode,
     cwd: cwd || process.cwd(),
@@ -434,7 +448,8 @@ function publicHandle(handle, opts = {}) {
   const out = {
     id: handle.id,
     provider: handle.provider || "claude",
-    pid: handle.pid,
+    machineId: handle.machineId || null,
+    pid: handle.pid || (handle.child && handle.child.pid) || null,
     mode: handle.mode,
     cwd: handle.cwd,
     model: handle.model,

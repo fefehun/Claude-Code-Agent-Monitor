@@ -90,6 +90,14 @@
  *   before changing its name, shape, or timing.
  * - `isSessionAwaitingInput` (function) — exported contract; search downstream imports and tests
  *   before changing its name, shape, or timing.
+ * - `Machine` (interface) — exported contract; search downstream imports and tests before changing
+ *   its name, shape, or timing.
+ * - `MachinePatch` (interface) — exported contract; search downstream imports and tests before
+ *   changing its name, shape, or timing.
+ * - `MachineRemovedPayload` (interface) — exported contract; search downstream imports and tests
+ *   before changing its name, shape, or timing.
+ * - `MachineSyncPayload` (interface) — exported contract; search downstream imports and tests
+ *   before changing its name, shape, or timing.
  * - `ModelDelegationData` (interface) — exported contract; search downstream imports and tests
  *   before changing its name, shape, or timing.
  * - `ModelPricing` (interface) — exported contract; search downstream imports and tests before
@@ -257,6 +265,14 @@
  * - `isAgentAwaitingInput` (function) — top-level declaration that helps orient code review and
  *   focused test selection.
  * - `isSessionAwaitingInput` (function) — top-level declaration that helps orient code review and
+ *   focused test selection.
+ * - `Machine` (interface) — top-level declaration that helps orient code review and focused test
+ *   selection.
+ * - `MachinePatch` (interface) — top-level declaration that helps orient code review and focused
+ *   test selection.
+ * - `MachineRemovedPayload` (interface) — top-level declaration that helps orient code review and
+ *   focused test selection.
+ * - `MachineSyncPayload` (interface) — top-level declaration that helps orient code review and
  *   focused test selection.
  * - `ModelDelegationData` (interface) — top-level declaration that helps orient code review and
  *   focused test selection.
@@ -1121,6 +1137,9 @@ export interface Session {
    * dashboard's own machine; any other value is a remote source id (see the
    * Remote Data Sources feature / `remote_sources`). Maps to `sessions.source`. */
   source?: string;
+  /** Machine (CCAM agent / remote hook client) the session runs on; null or
+   *  absent for sessions of the dashboard host. Maps to `sessions.machine_id`. */
+  machine_id?: string | null;
   /** Product that created this session. Historical records default to Claude;
    *  Codex rollouts are marked `codex` and use the GPT price card. */
   provider?: "claude" | "cursor" | "codex";
@@ -2304,6 +2323,61 @@ export interface WebhookTestResult {
  * for the full mapping). Because live UI tabs may outlive a server upgrade, the
  * set of `type` values must only ever grow - never rename or repurpose one.
  */
+/** A machine reporting through a CCAM agent and/or remote hooks (`/api/machines`). */
+export interface Machine {
+  id: string;
+  hostname: string | null;
+  label: string | null;
+  platform: string | null;
+  claude_home: string | null;
+  projects_dir: string | null;
+  agent_version: string | null;
+  /** What the agent itself allows (its local opt-in). */
+  capabilities: { write?: boolean; run?: boolean; census?: boolean };
+  /** Dashboard-side permission for Agent Config writes on this machine. */
+  allow_write: boolean;
+  /** Dashboard-side permission for Run page launches on this machine. */
+  allow_run: boolean;
+  revoked: boolean;
+  /** Link template for Open in Editor; `{path}` is replaced with the session cwd. */
+  editor_url_template: string | null;
+  last_hook_at: string | null;
+  last_seen_at: string | null;
+  created_at: string;
+  /** Whether the machine's agent is connected right now. */
+  online: boolean;
+  connected_at: string | null;
+  census_at: string | null;
+  /** Live `claude` processes in the latest census, or null when unknown. */
+  live_processes: number | null;
+}
+
+/** Operator-editable machine fields. */
+export interface MachinePatch {
+  label?: string | null;
+  allow_write?: boolean;
+  allow_run?: boolean;
+  revoked?: boolean;
+  editor_url_template?: string | null;
+}
+
+/** `machine_removed` WebSocket payload: the forgotten machine's id. */
+export interface MachineRemovedPayload {
+  id: string;
+}
+
+/** `machine_sync` WebSocket payload: progress of POST /api/machines/:id/sync. */
+export interface MachineSyncPayload {
+  id: string;
+  state: "uploading" | "importing" | "done" | "error";
+  files?: number | null;
+  imported?: number;
+  backfilled?: number;
+  tagged?: number;
+  message?: string;
+  code?: string | null;
+}
+
 export interface WSMessage {
   /** Discriminant selecting which member of the `data` union applies:
    *  session_created/updated → Session; agent_created/updated → Agent;
@@ -2313,7 +2387,9 @@ export interface WSMessage {
    *  → CcConfigChangedPayload;
    *  alert_triggered/alert_updated → AlertEvent; workflow_upserted → WorkflowRun;
    *  remote_source.status → RemoteSourceStatusPayload;
-   *  remote_data.updated → RemoteDataUpdatedPayload. */
+   *  remote_data.updated → RemoteDataUpdatedPayload;
+   *  machine_updated → Machine; machine_removed → MachineRemovedPayload;
+   *  machine_sync → MachineSyncPayload. */
   type:
     | "session_created"
     | "session_updated"
@@ -2331,7 +2407,10 @@ export interface WSMessage {
     | "alert_updated"
     | "workflow_upserted"
     | "remote_source.status"
-    | "remote_data.updated";
+    | "remote_data.updated"
+    | "machine_updated"
+    | "machine_removed"
+    | "machine_sync";
   /** The message body, whose concrete shape is selected by `type` above. */
   data:
     | Session
@@ -2346,7 +2425,10 @@ export interface WSMessage {
     | AlertEvent
     | WorkflowRun
     | RemoteSourceStatusPayload
-    | RemoteDataUpdatedPayload;
+    | RemoteDataUpdatedPayload
+    | Machine
+    | MachineRemovedPayload
+    | MachineSyncPayload;
   /** ISO timestamp the server broadcast this message (not necessarily the
    *  same instant the underlying event occurred). */
   timestamp: string;

@@ -4,6 +4,8 @@
  * Resolves the projects directory, transcript paths (main + per-subagent),
  * and settings file location. CLAUDE_HOME overrides Claude Code's own
  * CLAUDE_CONFIG_DIR; dashboard state stays local when that directory is synced.
+ * Transcript lookups also search the per-machine mirrors the CCAM agent hub
+ * keeps under `<dataDir>/machines/<id>/projects`.
  * @author Son Nguyen <hoangson091104@gmail.com>
  */
 const path = require("path");
@@ -47,6 +49,44 @@ function getMachineStateDir() {
 
 function getProjectsDir() {
   return path.join(getClaudeHome(), "projects");
+}
+
+/** Root of the per-machine mirrors written by the CCAM agent hub. */
+function getMachinesDir() {
+  return path.join(getDataDir(), "machines");
+}
+
+let mirrorDirsCache = { at: 0, dirs: [] };
+/**
+ * `projects/` mirrors of every machine whose CCAM agent uploaded Claude Code
+ * files (`<dataDir>/machines/<id>/projects`). Cached for two seconds because
+ * transcript lookups call this on every request.
+ */
+function getMirrorProjectsDirs() {
+  const now = Date.now();
+  if (now - mirrorDirsCache.at < 2000) return mirrorDirsCache.dirs;
+  const dirs = [];
+  try {
+    for (const d of fs.readdirSync(getMachinesDir(), { withFileTypes: true })) {
+      if (!d.isDirectory()) continue;
+      const candidate = path.join(getMachinesDir(), d.name, "projects");
+      if (fs.existsSync(candidate)) dirs.push(candidate);
+    }
+  } catch {
+    /* no agent has connected yet */
+  }
+  mirrorDirsCache = { at: now, dirs };
+  return dirs;
+}
+
+/** Drop the mirror-dir cache (a new machine mirror was just created). */
+function invalidateMirrorProjectsDirs() {
+  mirrorDirsCache = { at: 0, dirs: [] };
+}
+
+/** The local Claude projects dir followed by every machine mirror. */
+function getAllProjectsDirs() {
+  return [getProjectsDir(), ...getMirrorProjectsDirs()];
 }
 
 /**
@@ -105,8 +145,10 @@ function encodeCwd(cwd) {
 function getTranscriptPath(sessionId, cwd) {
   if (!cwd) return null;
   const encoded = encodeCwd(cwd);
-  const candidate = path.join(getProjectsDir(), encoded, `${sessionId}.jsonl`);
-  if (fs.existsSync(candidate)) return candidate;
+  for (const projectsDir of getAllProjectsDirs()) {
+    const candidate = path.join(projectsDir, encoded, `${sessionId}.jsonl`);
+    if (fs.existsSync(candidate)) return candidate;
+  }
   // Fallback: scan projects/ subdirectories
   return findTranscriptPath(sessionId);
 }
@@ -171,9 +213,11 @@ function resolveAgentTranscriptInDir(subagentsDir, agentId, runId = null, option
 function getSubagentTranscriptPath(sessionId, cwd, agentId, runId = null) {
   if (!cwd) return null;
   const encoded = encodeCwd(cwd);
-  const subagentsDir = path.join(getProjectsDir(), encoded, sessionId, "subagents");
-  const direct = resolveAgentTranscriptInDir(subagentsDir, agentId, runId);
-  if (direct) return direct;
+  for (const projectsDir of getAllProjectsDirs()) {
+    const subagentsDir = path.join(projectsDir, encoded, sessionId, "subagents");
+    const direct = resolveAgentTranscriptInDir(subagentsDir, agentId, runId);
+    if (direct) return direct;
+  }
   // Fallback: scan all project directories
   return findSubagentTranscriptPath(sessionId, agentId, runId);
 }
@@ -183,17 +227,18 @@ function getSubagentTranscriptPath(sessionId, cwd, agentId, runId = null) {
  * Returns the found path or null.
  */
 function findTranscriptPath(sessionId) {
-  const projectsDir = getProjectsDir();
-  if (!fs.existsSync(projectsDir)) return null;
-  try {
-    const dirs = fs.readdirSync(projectsDir, { withFileTypes: true });
-    for (const d of dirs) {
-      if (!d.isDirectory()) continue;
-      const candidate = path.join(projectsDir, d.name, `${sessionId}.jsonl`);
-      if (fs.existsSync(candidate)) return candidate;
+  for (const projectsDir of getAllProjectsDirs()) {
+    if (!fs.existsSync(projectsDir)) continue;
+    try {
+      const dirs = fs.readdirSync(projectsDir, { withFileTypes: true });
+      for (const d of dirs) {
+        if (!d.isDirectory()) continue;
+        const candidate = path.join(projectsDir, d.name, `${sessionId}.jsonl`);
+        if (fs.existsSync(candidate)) return candidate;
+      }
+    } catch {
+      // Permission or IO error, ignore
     }
-  } catch {
-    // Permission or IO error, ignore
   }
   return null;
 }
@@ -249,7 +294,14 @@ function getSnapshotSubagentTranscriptPath(sessionId, agentId, runId = null) {
  * - Fuzzy:  agent-acompact-*.jsonl (for compaction type)
  */
 function findSubagentTranscriptPath(sessionId, agentId, runId = null) {
-  const projectsDir = getProjectsDir();
+  for (const projectsDir of getAllProjectsDirs()) {
+    const hit = findSubagentTranscriptPathIn(projectsDir, sessionId, agentId, runId);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+function findSubagentTranscriptPathIn(projectsDir, sessionId, agentId, runId) {
   if (!fs.existsSync(projectsDir)) return null;
   try {
     const dirs = fs.readdirSync(projectsDir, { withFileTypes: true });
@@ -333,6 +385,10 @@ module.exports = {
   getClaudeJsonPath,
   getMachineStateDir,
   getProjectsDir,
+  getMachinesDir,
+  getMirrorProjectsDirs,
+  invalidateMirrorProjectsDirs,
+  getAllProjectsDirs,
   getDataDir,
   getTranscriptSnapshotDir,
   getSettingsPath,

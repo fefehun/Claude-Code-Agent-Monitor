@@ -197,7 +197,8 @@ CREATE TABLE sessions (
     awaiting_input_since TEXT,                                        -- NULL unless Waiting
     awaiting_reason TEXT,                                             -- notification|stop|session_start|interrupted, or NULL
     transcript_path TEXT,                                             -- absolute path to JSONL transcript
-    source TEXT NOT NULL DEFAULT 'local'                              -- data source: 'local' or a remote_sources.id
+    source TEXT NOT NULL DEFAULT 'local',                             -- data source: 'local' or a remote_sources.id
+    machine_id TEXT                                                   -- machines.id of the CCAM agent machine, or NULL
 );
 ```
 
@@ -221,6 +222,7 @@ CREATE TABLE sessions (
 | `awaiting_reason` | TEXT | YES | Why the row is waiting: `notification`, `stop`, `session_start`, or `interrupted`. Set/cleared in lock-step with `awaiting_input_since` (Claude SessionStart→`session_start`, Claude Stop and Codex `task_complete`→`stop`, permission/input Notification→`notification`, watchdog/Esc recovery and Codex `turn_aborted`→`interrupted`). NULL otherwise. Exception: a Claude `compact`-source SessionStart preserves the existing value (neither stamps `session_start` nor clears it) |
 | `transcript_path` | TEXT | YES | Absolute path to the session's JSONL transcript. Written by `routes/hooks.js` on the first event that carries it (subsequent events no-op via a SQL guard) and read by the periodic compaction sweep — so the sweep touches only active session rows instead of scanning the entire `events` table for `json_extract(data,'$.transcript_path')`. Backfilled once from `events` by the `db.js` migration |
 | `source` | TEXT | NO | Data source this session was captured from. `'local'` for this machine's own Claude Code or Codex history (the default); otherwise the `remote_sources.id` of the remote SSH machine it was pulled from. Powers the `sources` query filter on `/api/sessions`, `/api/events`, `/api/agents`, `/api/stats`, and `/api/analytics`, and the `sources` facet on `/api/sessions/facets`. Indexed by `idx_sessions_source` |
+| `machine_id` | TEXT | YES | `machines.id` of the CCAM agent machine whose hooks created the session (first machine wins). Routes transcript reads to `<dataDir>/machines/<id>/projects`, liveness to that machine's agent census, and remote images / Run to its agent. NULL for the dashboard host's own sessions |
 
 **Constraints:**
 - `status` must be one of the four enum values
@@ -542,6 +544,34 @@ INSERT/DELETE maintain both tables; UPDATE of `session_id` transfers the bucket.
 Read-only callers require canonical definitions for both tables/all triggers, a valid global singleton/trust flag, an unchanged persisted schema version, and no extra UNIQUE indexes on events. Missing/altered objects and any ordinary DDL, even identical trigger restoration, select legacy COUNT. Workers never migrate. Startup repairs incomplete state atomically; extra UNIQUE indexes disable the shortcut. A failed repair disables only its own triggers when restored state is invalid; cleanup failure is reported. The deferred token-repair snapshot preserves an already admitted counter version inside its specific event-preserving transaction, never blessing invalid history.
 
 Direct derived-row edits or deliberate manual schema-cookie resets are outside automatic detection. `ensureGlobalEventCount(db, { rebuild: true })` rebuilds both derived tables without changing original event/token rows. Backfill duration depends on storage and corpus size.
+
+### machines
+
+Machines that report through a CCAM machine agent (`agent/`, outbound WebSocket to `<base>/agent-ws`) and/or remote hooks that carry a `machine` object. The `id` and a secret come from `~/.ccam/machines/<hash>.json` on that machine; `secret_hash` pins the secret on first contact (trust on first use), so a later agent or hook claiming the id with another secret is refused. Created by `server/lib/agent-hub.js`; the agent's uploaded Claude Code files live under `<dataDir>/machines/<id>/projects`.
+
+```sql
+CREATE TABLE machines (
+    id TEXT PRIMARY KEY,
+    hostname TEXT,
+    label TEXT,                                   -- operator display name
+    platform TEXT,
+    claude_home TEXT,
+    projects_dir TEXT,                            -- origin projects dir; hook transcript paths are mapped from it
+    agent_version TEXT,                           -- NULL while only hooks have been seen
+    capabilities TEXT,                            -- JSON {write, run, census}: the agent's own opt-in
+    allow_write INTEGER NOT NULL DEFAULT 0,       -- dashboard-side Agent Config write permission
+    allow_run INTEGER NOT NULL DEFAULT 0,         -- dashboard-side Run permission
+    revoked INTEGER NOT NULL DEFAULT 0,           -- revoked machines are refused by the hub
+    editor_url_template TEXT,                     -- Open in Editor link, {path} = session cwd
+    secret_hash TEXT,                             -- sha256 of the machine secret, pinned on first contact
+    last_hook_at TEXT,
+    last_seen_at TEXT,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+```
+
+`sessions.machine_id` references it (only the machine whose hook created the session; indexed by `idx_sessions_machine`). Forgetting a machine clears `machine_id` on its sessions and keeps their data; a revoked machine cannot be forgotten (it stays as a tombstone so it cannot reconnect).
 
 ### remote_sources
 

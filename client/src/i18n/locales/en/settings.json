@@ -16,7 +16,8 @@
     "remote": "Only sessions on this computer can be opened. Access CCAM through localhost.",
     "missingFolder": "This session has no supported absolute working-directory path.",
     "hint": "Saved in this browser. Install the editor first and allow your browser to open its links. Opens only the folder, not the agent conversation. The folder must exist on this computer; CCAM cannot detect missing folders or uninstalled editors.",
-    "saveFailed": "Could not save editors. Enable browser storage and try again."
+    "saveFailed": "Could not save editors. Enable browser storage and try again.",
+    "remoteMachine": "Set an Open in Editor link for this session's machine in Settings › Machines."
   },
   "acrossSessions": "Within the selected data scope",
   "basedOnUsage": "Based on per-model token usage",
@@ -188,7 +189,8 @@
       "preserveNote": "At least one product must be selected.",
       "install": "Install selected hooks",
       "failed": "Could not install the selected hooks."
-    }
+    },
+    "remoteMachines": "Remote hooks from {{count}} machine(s)"
   },
   "notifications": {
     "title": "Notifications",
@@ -656,5 +658,45 @@
     "remoteSourceBadgeTitle": "Collected from a remote machine",
     "retryLastError": "Retrying. Last error:"
   },
-  "cursorPathsNote": "Cursor is included with the Claude Code dashboard scope. Local history is discovered and snapshotted from ~/.cursor automatically; remote Cursor folders are not synced by Claude-only SSH imports."
+  "cursorPathsNote": "Cursor is included with the Claude Code dashboard scope. Local history is discovered and snapshotted from ~/.cursor automatically; remote Cursor folders are not synced by Claude-only SSH imports.",
+  "machines": {
+    "title": "Machines",
+    "description": "Machines whose CCAM agent or remote hooks report to this dashboard. The agent mirrors each machine's Claude Code transcripts here (Conversation, cost, subagents, workflows, live status) and answers the dashboard's requests.",
+    "setupTitle": "Connect a machine",
+    "setupServer": "On the dashboard, set DASHBOARD_AGENT_TOKEN (or DASHBOARD_AGENT_TOKEN_FILE).",
+    "setupExtension": "In VS Code on the machine, set Claude Code Agent Monitor › Server Url and run “Claude Code: Set Machine Agent Token”.",
+    "setupCli": "Without VS Code, run ccam-agent --server <url> --token-file <file> next to Claude Code.",
+    "loading": "Loading machines…",
+    "empty": "No machine has connected yet.",
+    "online": "Agent online",
+    "offline": "Agent offline",
+    "hooksOnly": "Hooks only — no agent yet",
+    "revoked": "Revoked",
+    "agentVersion": "agent {{version}}",
+    "lastSeen": "Last seen {{time}}",
+    "lastHook": "Last hook {{time}}",
+    "liveProcesses_one": "{{count}} live claude process",
+    "liveProcesses_other": "{{count}} live claude processes",
+    "allowWrite": "Allow Agent Config writes",
+    "allowRun": "Allow Run page launches",
+    "agentWriteOn": "The agent allows writes on this machine.",
+    "agentWriteOff": "The agent itself does not allow writes (agent.allowWrite / --allow-write).",
+    "agentRunOn": "The agent allows runs on this machine.",
+    "agentRunOff": "The agent itself does not allow runs (agent.allowRun / --allow-run).",
+    "label": "Label",
+    "editorTemplate": "Open in Editor link",
+    "editorTemplateHint": "Optional. {path} is replaced with the session folder, e.g. vscode://vscode-remote/ssh-remote+my-host{path} or https://code.example.com/?folder={path}.",
+    "save": "Save",
+    "syncHistory": "Sync history",
+    "syncHistoryHint": "Upload and import this machine's older Claude Code sessions",
+    "sync_uploading": "Uploading history…",
+    "sync_importing": "Importing history…",
+    "syncDone": "History synced: {{imported}} imported, {{tagged}} sessions linked.",
+    "syncError": "History sync failed: {{message}}",
+    "revoke": "Revoke",
+    "restore": "Restore",
+    "forget": "Forget",
+    "forgetTitle": "Forget this machine?",
+    "forgetMessage": "{{name}} is removed from the list and its agent is disconnected. Its sessions stay in the dashboard."
+  }
 }

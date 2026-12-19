@@ -78,3 +78,6 @@ __pycache__/
 
 # Git worktrees created for parallel agent work (never part of a commit)
 .worktrees/
+
+# CCAM agent copy bundled into the VS Code extension (scripts/bundle-agent.js)
+vscode-extension/agent-runtime/

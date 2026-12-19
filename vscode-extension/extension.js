@@ -3,7 +3,9 @@
  * Sets up the extension, registers commands, and manages the status bar item.
  * Implements a dynamic dashboard view that checks for active servers on ports 5173 and 4820,
  * or, when `claudeCodeAgentMonitor.serverUrl` is set, embeds that remote dashboard and sends
- * the dashboard token stored in VS Code SecretStorage.
+ * the dashboard token stored in VS Code SecretStorage. With a remote server it also
+ * hosts the CCAM machine agent (agent-host.js) that mirrors this machine's Claude
+ * Code transcripts to the dashboard and answers its requests.
  * Provides real-time status updates in the sidebar and status bar with background polling.
  *
  * @author Son Nguyen <hoangson091104@gmail.com>
@@ -23,10 +25,12 @@ const {
   requestTarget,
   resolveTarget,
 } = require("./connection");
+const { AgentHost, AGENT_TOKEN_SECRET_KEY } = require("./agent-host");
 
 let statusBarItem;
 let outputChannel;
 let extensionContext;
+let agentHost;
 
 function activate(context) {
   outputChannel = vscode.window.createOutputChannel("Claude Code Monitor");
@@ -182,10 +186,63 @@ function activate(context) {
     }
   );
 
+  agentHost = new AgentHost(vscode, context, outputChannel);
+  agentHost.reconcile();
+
+  let setAgentToken = vscode.commands.registerCommand(
+    "claude-code-agent-monitor.setAgentToken",
+    async () => {
+      const value = await vscode.window.showInputBox({
+        title: "Machine agent token",
+        prompt: "DASHBOARD_AGENT_TOKEN of the remote dashboard (stored in VS Code SecretStorage)",
+        password: true,
+        ignoreFocusOut: true,
+      });
+      if (value === undefined) return;
+      if (value.trim()) await context.secrets.store(AGENT_TOKEN_SECRET_KEY, value.trim());
+      else await context.secrets.delete(AGENT_TOKEN_SECRET_KEY);
+      vscode.window.showInformationMessage(
+        value.trim() ? "Machine agent token saved." : "Machine agent token removed."
+      );
+      agentHost.reconcile();
+    }
+  );
+
+  let clearAgentToken = vscode.commands.registerCommand(
+    "claude-code-agent-monitor.clearAgentToken",
+    async () => {
+      await context.secrets.delete(AGENT_TOKEN_SECRET_KEY);
+      vscode.window.showInformationMessage("Machine agent token removed.");
+      agentHost.reconcile();
+    }
+  );
+
+  let showAgentStatus = vscode.commands.registerCommand(
+    "claude-code-agent-monitor.showAgentStatus",
+    () => {
+      const st = agentHost.status();
+      if (!st) {
+        vscode.window.showInformationMessage(
+          configuredServerUrl(vscode)
+            ? "The CCAM machine agent is not running (set its token or enable it in settings)."
+            : "The CCAM machine agent runs only when claudeCodeAgentMonitor.serverUrl is set."
+        );
+        return;
+      }
+      outputChannel.show(true);
+      vscode.window.showInformationMessage(
+        `CCAM agent ${st.state}${st.lastError ? `: ${st.lastError}` : ""} — machine ${st.hostname}, ` +
+          `${st.trackedFiles} files tracked, writes ${st.capabilities.write ? "on" : "off"}, ` +
+          `runs ${st.capabilities.run ? "on" : "off"}.`
+      );
+    }
+  );
+
   const configWatcher = vscode.workspace.onDidChangeConfiguration((e) => {
     if (!e.affectsConfiguration(SETTINGS_SECTION)) return;
     statusProvider.refresh();
     updateStatusBar();
+    agentHost.reconcile();
   });
 
   context.subscriptions.push(
@@ -195,7 +252,11 @@ function activate(context) {
     clearHistory,
     setToken,
     clearToken,
-    configWatcher
+    setAgentToken,
+    clearAgentToken,
+    showAgentStatus,
+    configWatcher,
+    { dispose: () => agentHost && agentHost.dispose() }
   );
   context.subscriptions.push({ dispose: () => clearInterval(statusInterval) });
 }
@@ -441,6 +502,7 @@ npm run setup</div>
 }
 
 function deactivate() {
+  if (agentHost) agentHost.stop();
   if (statusBarItem) statusBarItem.dispose();
 }
 module.exports = { activate, deactivate };

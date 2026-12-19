@@ -5043,13 +5043,24 @@ ccam-export all --output backup.json</code></pre>
                         </p>
                     </div>
                     <!-- Component 4 -->
-                    <div class="t-step" style="margin-bottom: 0; position: relative;">
+                    <div class="t-step" style="margin-bottom: 32px; position: relative;">
                         <div style="position: absolute; left: -31px; top: 4px; width: 13px; height: 13px; background: var(--bg-card); border: 2px solid var(--accent); border-radius: 50%;"></div>
                         <div class="t-label" style="font-weight: 600; color: #fff; font-size: 16px; margin-bottom: 8px;">Smart Auto-Detection & Connection</div>
                         <p style="font-size: 14px; color: var(--text-muted); margin: 0; line-height: 1.6;">
                             Seamlessly scans ports <code>5173</code> (Vite Dev) and <code>4820</code> (Production) 
                             on localhost. Automatically toggles between <b>Online</b> and <b>Offline</b> 
                             modes in the sidebar as you start or stop your local server.
+                        </p>
+                    </div>
+                    <!-- Component 5 -->
+                    <div class="t-step" style="margin-bottom: 0; position: relative;">
+                        <div style="position: absolute; left: -31px; top: 4px; width: 13px; height: 13px; background: var(--bg-card); border: 2px solid var(--accent); border-radius: 50%;"></div>
+                        <div class="t-label" style="font-weight: 600; color: #fff; font-size: 16px; margin-bottom: 8px;">Remote Dashboard &amp; Machine Agent</div>
+                        <p style="font-size: 14px; color: var(--text-muted); margin: 0; line-height: 1.6;">
+                            With a remote <code>claudeCodeAgentMonitor.serverUrl</code> and a machine agent token, the extension runs the
+                            CCAM machine agent: one outbound WebSocket to <code>/agent-ws</code> that mirrors this machine's Claude Code
+                            transcripts to the dashboard and answers its requests, so Conversation, cost, subagents, and live status work
+                            even when the dashboard runs on another host.
                         </p>
                     </div>
                 </div>
@@ -7334,7 +7345,7 @@ npm run install-hooks</code></pre>
     <!-- Body-content translations — must load before script.js so the
          i18n engine sees window.__WIKI_CONTENT_I18N. Both are deferred, so they
          run in document order. -->
-    <script src="i18n-content.js?v=129" defer></script>
+    <script src="i18n-content.js?v=130" defer></script>
     <script src="script.js?v=59" defer></script>
     <script>
       (function () {

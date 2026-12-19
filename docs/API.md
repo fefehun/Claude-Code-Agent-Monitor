@@ -1490,6 +1490,8 @@ PUT /api/cc-config/file        Body: { scope, type, name?, content }
 DELETE /api/cc-config/file     Body: { scope, type, name? }
 ```
 
+Every route also accepts `?machine=<id>`: the operation then runs on that machine's `~/.claude` through its CCAM agent (`503 ENOAGENT` when the agent is offline, `404 ENOMACHINE` for an unknown or revoked machine). Writes (`PUT`/`DELETE`) additionally require the machine's `allow_write` and the agent's own write opt-in, otherwise `403 EWRITEDISABLED`.
+
 `scope` is `"user"`, `"project"`, or `"auto-memory"`. `type` is one of `skills`, `agents`, `commands`, `output-styles`, `memory`, `auto-memory`. `name` is required for everything except `memory` (which is `CLAUDE.md` itself). On `PUT`, `name` is validated against `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$` (for `auto-memory` it must instead be a flat `*.md` filename). Settings are returned with secret-like keys (matching `/token|secret|password|api[_-]?key|auth/i`) replaced by `"<redacted>"`.
 
 `GET /api/cc-config/memory` also surfaces the per-project file-based memory store — every `*.md` under `~/.claude/projects/<slug>/memory/` (the common pattern of a `MEMORY.md` index plus one file per remembered fact). Those items have `scope: "auto-memory"` and carry `project` (the `projects/<slug>` dir name), `name` (filename), `isIndex` (true for `MEMORY.md` / `INDEX-*.md`, which sort first), and parsed `frontmatter`. They are **editable**: `PUT`/`DELETE /api/cc-config/file` accept `{ scope: "auto-memory", type: "auto-memory", project, name, content? }` and create a timestamped backup under `<memory-dir>/.cc-config-backups/auto-memory/` before mutating (an invalid `project` slug returns `EBADPROJECT`). `GET /api/cc-config/backups` lists these with `scope: "auto-memory"` and `project` set. Bodies are also readable via `GET /api/cc-config/file` (they live under `CLAUDE_HOME`).
@@ -1519,6 +1521,20 @@ Content-Type: application/json
 ```
 
 The normal file endpoint also accepts this repository's `AGENTS.md`, rejects every other path, canonicalizes the target before checking containment, and caps returned bodies at 256 KiB. The editor endpoint is stricter: only `config.toml`, named profile overlays, `hooks.json`, user `*.rules`, user `skills/**/SKILL.md`, and the Codex or current-project `AGENTS.md` are editable. Reads and writes reject symlinked path components beneath the trusted root, and writes also verify the canonical parent remains contained. The editor returns unredacted local text so a user can edit without turning secret placeholders into real file contents. `POST /profiles` creates a commented, non-overwriting profile template, then the UI opens it in that editor. The UI also exposes a one-click **Copy path** control for every managed artifact. `DELETE /file` is narrower still: it can back up then remove a named profile, `hooks.json`, a user rule, a whole user skill directory, or a Codex/project instruction file. `config.toml` is edit-only and always rejected for deletion. The dashboard does **not** validate TOML, JSON, hook, rule, skill, or instruction syntax. Every overwrite and allowed deletion receives a timestamped backup; writes are capped at 256 KiB and atomic. A write containing the preview marker `[redacted]` is rejected so a copied redacted preview cannot overwrite real secrets. `codex_config_changed` is emitted over WebSocket when relevant configuration, skill, rule, or plugin files change.
+
+### Machines (CCAM agents)
+
+Machines whose CCAM agent (`agent/`, outbound WebSocket to `<base>/agent-ws` with `Authorization: Bearer <DASHBOARD_AGENT_TOKEN>`) or remote hooks report to the dashboard. The agent hub is disabled (`503` on the upgrade) until `DASHBOARD_AGENT_TOKEN` or `DASHBOARD_AGENT_TOKEN_FILE` is set.
+
+```http
+GET    /api/machines              { machines: Machine[] } with live agent state (online, census, capabilities)
+GET    /api/machines/:id          { machine } (+ syncing)
+PATCH  /api/machines/:id          Body: { label?, allow_write?, allow_run?, revoked?, editor_url_template? }
+DELETE /api/machines/:id          Forget; disconnects the agent, clears sessions.machine_id
+POST   /api/machines/:id/sync     Body: { days? } → 202; upload + import older history (machine_sync messages)
+```
+
+`allow_write` / `allow_run` are the dashboard-side halves of remote Agent Config writes and Run launches; the agent's own opt-in (`capabilities.write` / `capabilities.run`) is the other half. Revoking closes the agent connection (close code 4003) and makes the dashboard refuse the machine's hooks (`403 EMACHINE`); `DELETE` answers `409 EREVOKED` until the machine is restored. Machine ids are pinned to the secret presented first (agent close code 4006 / hook `403 EMACHINE` on a mismatch). Agent Config never returns `.credentials.json`, and remote runs accept only the run-spawner's own flags (`bypassPermissions`, `--dangerously-skip-permissions`, `--mcp-config` … are refused by the agent). `editor_url_template` must be an http(s) or editor-scheme URL; `{path}` becomes the session cwd in Open in Editor links. `GET /api/sessions/:id/transcript-image` serves screenshots of machine sessions through the agent, which only returns image files the session's transcript references.
 
 ### Import History
 
@@ -1571,6 +1587,8 @@ DELETE /api/run/:id                   Stop (SIGTERM → SIGKILL after 5 s)
 ```
 
 `provider` defaults to `"claude"`. Claude keeps `"headless"` (single-shot, prompt in argv via `-p`) and `"conversation"` modes, including `resumeSessionId` support. Codex always uses a real multi-turn app-server thread; its `permissionMode` is an approval policy (`"untrusted"`, `"on-request"`, or `"never"`) and its `sandbox` is `"read-only"`, `"workspace-write"`, or `"danger-full-access"`. Codex's model list is retrieved from the signed-in local app server, while Claude returns its supported aliases plus locally observed models because the Claude CLI has no model-list command. `run_stream` carries parsed Claude stream-json envelopes or normalized Codex app-server events; `run_status` and `run_input_ack` cover both providers. Concurrency is effectively uncapped (default ceiling 10000, override with `RUN_MAX_CONCURRENT`) — the ceiling exists only to prevent fork-bomb footguns from a buggy client.
+
+**Remote machines.** `GET /api/run/cwds|files|binary?machine=<id>` and `POST /api/run` with body `machine` run on a machine through its CCAM agent (Claude Code only, `400 EREMOTEPROVIDER` otherwise). They require the machine's `allow_run` and the agent's own run opt-in (`403 ERUNDISABLED`), and an online agent (`503 ENOAGENT`). The cwd is validated on the machine; remote `cwds` lists the agent's home plus the machine's recent session cwds. The run handle carries `machineId`, and stream/status messages are identical to local runs.
 
 Spawned `claude` processes fire the dashboard's hooks like any other CLI session, so they show up in `/api/sessions`, the analytics, the Kanban board, and the Workflows page automatically — the Run page itself just owns the live streaming UX.
 
@@ -1770,6 +1788,10 @@ Broadcast whenever Claude Code configuration changes — either by dashboard mut
 { "type": "cc_config_changed", "data": { "source": "dashboard", "action": "write", "scope": "user", "type": "skill", "name": "my-skill" } }
 { "type": "cc_config_changed", "data": { "source": "fs", "paths": ["/Users/foo/.claude/settings.json"] } }
 ```
+
+#### machine_updated / machine_removed / machine_sync
+
+`machine_updated` carries the full `Machine` object whenever an agent connects, disconnects, or a machine is changed through `/api/machines`. `machine_removed` carries `{ id }`. `machine_sync` reports the history-sync job: `{ id, state: "uploading" | "importing" | "done" | "error", files?, imported?, backfilled?, tagged?, message? }`.
 
 #### remote_data.updated
 

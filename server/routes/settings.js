@@ -87,16 +87,46 @@ function getTableCounts(eventCount) {
   return counts;
 }
 
+/**
+ * Machines that delivered Claude Code hooks to this dashboard in the last
+ * seven days (remote hook clients name their machine). A dashboard running in
+ * a container or on another host has no local settings.json with hooks, so
+ * this is what proves the integration works there.
+ */
+function getRemoteHookMachines() {
+  try {
+    const since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+    const row = db
+      .prepare(
+        "SELECT COUNT(*) AS c, MAX(last_hook_at) AS last FROM machines WHERE revoked = 0 AND last_hook_at > ?"
+      )
+      .get(since);
+    return { machines: row.c || 0, last_hook_at: row.last || null };
+  } catch {
+    return { machines: 0, last_hook_at: null };
+  }
+}
+
 function getHookStatus() {
-  const claude = require("../../scripts/install-hooks").getClaudeHookStatus();
+  const localClaude = require("../../scripts/install-hooks").getClaudeHookStatus();
   const codex = require("../../scripts/install-codex-hooks").getCodexHookStatus();
+  const remote = getRemoteHookMachines();
+  const claude =
+    remote.machines > 0
+      ? {
+          ...localClaude,
+          installed: true,
+          remote_machines: remote.machines,
+        }
+      : localClaude;
   return {
     // Backward-compatible Claude fields; `providers` is the canonical product
     // status used by the chooser UI.
     installed: claude.installed || codex.installed,
-    path: claude.path || getSettingsPath(),
-    hooks: claude.hooks,
+    path: localClaude.path || getSettingsPath(),
+    hooks: localClaude.hooks,
     providers: { claude, codex },
+    remote,
   };
 }
 

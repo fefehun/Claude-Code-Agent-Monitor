@@ -14,7 +14,8 @@
     "remote": "이 컴퓨터의 세션만 열 수 있습니다. localhost를 통해 CCAM에 접속하세요.",
     "missingFolder": "이 세션에는 지원되는 절대 작업 디렉터리 경로가 없습니다.",
     "hint": "이 브라우저에 저장됩니다. 먼저 편집기를 설치하고 브라우저에서 해당 링크 열기를 허용하세요. Agent 대화가 아닌 폴더만 엽니다. 폴더가 이 컴퓨터에 있어야 하며, CCAM은 없는 폴더나 설치되지 않은 편집기를 감지할 수 없습니다.",
-    "saveFailed": "편집기를 저장하지 못했습니다. 브라우저 저장소를 활성화하고 다시 시도하세요."
+    "saveFailed": "편집기를 저장하지 못했습니다. 브라우저 저장소를 활성화하고 다시 시도하세요.",
+    "remoteMachine": "설정 › 머신에서 이 세션의 머신에 대한 편집기에서 열기 링크를 지정하세요."
   },
   "subtitle": "가격 정책, 알림, 데이터, hooks를 관리합니다",
   "exportData": "데이터 내보내기",
@@ -188,7 +189,8 @@
       "preserveNote": "최소 하나의 제품을 선택해야 합니다.",
       "install": "선택한 hooks 설치",
       "failed": "선택한 hooks를 설치할 수 없습니다."
-    }
+    },
+    "remoteMachines": "{{count}}대 머신의 원격 훅"
   },
   "notifications": {
     "title": "알림",
@@ -656,5 +658,45 @@
     "remoteSourceBadgeTitle": "원격 머신에서 수집됨",
     "retryLastError": "재시도 중. 마지막 오류:"
   },
-  "cursorPathsNote": "Cursor는 Claude Code 대시보드 범위에 포함됩니다. 로컬 기록은 ~/.cursor에서 자동 검색 및 스냅샷되며 Claude 전용 SSH 가져오기는 원격 Cursor 폴더를 동기화하지 않습니다."
+  "cursorPathsNote": "Cursor는 Claude Code 대시보드 범위에 포함됩니다. 로컬 기록은 ~/.cursor에서 자동 검색 및 스냅샷되며 Claude 전용 SSH 가져오기는 원격 Cursor 폴더를 동기화하지 않습니다.",
+  "machines": {
+    "title": "머신",
+    "description": "CCAM agent 또는 원격 훅으로 이 대시보드에 보고하는 머신입니다. agent는 각 머신의 Claude Code 기록을 이곳으로 미러링하고(대화, 비용, 서브에이전트, 워크플로, 실시간 상태) 대시보드의 요청에 응답합니다.",
+    "setupTitle": "머신 연결",
+    "setupServer": "대시보드에서 DASHBOARD_AGENT_TOKEN(또는 DASHBOARD_AGENT_TOKEN_FILE)을 설정하세요.",
+    "setupExtension": "해당 머신의 VS Code에서 Claude Code Agent Monitor › Server Url을 설정하고 “Claude Code: Set Machine Agent Token”을 실행하세요.",
+    "setupCli": "VS Code가 없다면 Claude Code 옆에서 ccam-agent --server <url> --token-file <file>을 실행하세요.",
+    "loading": "머신을 불러오는 중…",
+    "empty": "아직 연결된 머신이 없습니다.",
+    "online": "Agent 온라인",
+    "offline": "Agent 오프라인",
+    "hooksOnly": "훅만 연결됨 — agent 없음",
+    "revoked": "해지됨",
+    "agentVersion": "agent {{version}}",
+    "lastSeen": "마지막 접속 {{time}}",
+    "lastHook": "마지막 훅 {{time}}",
+    "liveProcesses_one": "실행 중인 claude 프로세스 {{count}}개",
+    "liveProcesses_other": "실행 중인 claude 프로세스 {{count}}개",
+    "allowWrite": "Agent 설정 쓰기 허용",
+    "allowRun": "실행 페이지에서 시작 허용",
+    "agentWriteOn": "agent가 이 머신에서 쓰기를 허용합니다.",
+    "agentWriteOff": "agent 자체가 쓰기를 허용하지 않습니다(agent.allowWrite / --allow-write).",
+    "agentRunOn": "agent가 이 머신에서 실행을 허용합니다.",
+    "agentRunOff": "agent 자체가 실행을 허용하지 않습니다(agent.allowRun / --allow-run).",
+    "label": "이름",
+    "editorTemplate": "편집기에서 열기 링크",
+    "editorTemplateHint": "선택 사항입니다. {path}는 세션 폴더로 바뀝니다. 예: vscode://vscode-remote/ssh-remote+my-host{path} 또는 https://code.example.com/?folder={path}.",
+    "save": "저장",
+    "syncHistory": "기록 동기화",
+    "syncHistoryHint": "이 머신의 이전 Claude Code 세션을 업로드하고 가져옵니다",
+    "sync_uploading": "기록 업로드 중…",
+    "sync_importing": "기록 가져오는 중…",
+    "syncDone": "기록 동기화 완료: {{imported}}개 가져옴, {{tagged}}개 세션 연결.",
+    "syncError": "기록 동기화 실패: {{message}}",
+    "revoke": "해지",
+    "restore": "복원",
+    "forget": "목록에서 제거",
+    "forgetTitle": "이 머신을 제거할까요?",
+    "forgetMessage": "{{name}}이(가) 목록에서 제거되고 agent 연결이 끊어집니다. 세션은 대시보드에 그대로 남습니다."
+  }
 }

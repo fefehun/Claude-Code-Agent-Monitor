@@ -1,7 +1,9 @@
 /**
  * @file Shared fail-safe transport for Claude Code and Codex hook handlers.
  * It preserves loopback fan-out by default and supports an opt-in HTTPS remote
- * dashboard with a dedicated token for cloud deployments.
+ * dashboard with a dedicated token for cloud deployments. Remote deliveries also
+ * name the sending machine (scripts/lib/machine-identity.js) so the dashboard
+ * can read that session's transcript from the CCAM agent's mirror.
  * @author Son Nguyen <hoangson091104@gmail.com>
  */
 
@@ -51,6 +53,31 @@ function buildTargets(resolvePorts, endpointPath) {
   return resolvePorts().map((port) => new URL(`http://127.0.0.1:${port}${endpointPath}`));
 }
 
+/**
+ * Attach the sending machine's identity to a remote hook body. Loopback
+ * delivery never carries it, so a same-host dashboard behaves exactly as
+ * before. Identity problems never block the hook.
+ */
+function withMachine(payload) {
+  if (!payload || typeof payload !== "object" || payload.machine) return payload;
+  try {
+    const { getMachineIdentity } = require("./lib/machine-identity");
+    const identity = getMachineIdentity();
+    return {
+      ...payload,
+      machine: {
+        id: identity.id,
+        hostname: identity.hostname,
+        projects_dir: identity.projectsDir,
+        platform: identity.platform,
+        ...(identity.secret ? { secret: identity.secret } : {}),
+      },
+    };
+  } catch {
+    return payload;
+  }
+}
+
 function sendHook(resolvePorts, endpointPath, payload) {
   let targets;
   try {
@@ -59,7 +86,7 @@ function sendHook(resolvePorts, endpointPath, payload) {
     return Promise.resolve();
   }
 
-  const body = JSON.stringify(payload);
+  const body = JSON.stringify(remoteDashboardUrl() ? withMachine(payload) : payload);
   const token = readHookToken();
   const headers = {
     "Content-Type": "application/json",
@@ -101,4 +128,5 @@ module.exports = {
   remoteDashboardUrl,
   buildTargets,
   sendHook,
+  withMachine,
 };

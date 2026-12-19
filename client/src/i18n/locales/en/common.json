@@ -196,5 +196,11 @@
     "placeholder": "Paste token",
     "storageNote": "The token is stored only in this browser. The page reloads after saving.",
     "save": "Save and reload"
+  },
+  "machineSelect": {
+    "label": "Machine",
+    "host": "Dashboard host",
+    "online": "agent online",
+    "offline": "agent offline"
   }
 }

@@ -688,6 +688,11 @@ Live remote/multi-machine data collection over SSH. `server/lib/remote-sync.js` 
 
 | Method   | Path                          | Description |
 | -------- | ----------------------------- | ----------- |
+| `GET`    | `/api/machines`               | Machines reporting through a CCAM agent or remote hooks, with live agent state |
+| `GET`    | `/api/machines/:id`           | One machine (plus `syncing`) |
+| `PATCH`  | `/api/machines/:id`           | Update `label`, `allow_write`, `allow_run`, `revoked`, `editor_url_template` |
+| `DELETE` | `/api/machines/:id`           | Forget a machine (disconnects its agent; sessions keep their data, `machine_id` is cleared) |
+| `POST`   | `/api/machines/:id/sync`      | Ask the agent to upload older history (`{ days? }`), then import it; progress via `machine_sync` WebSocket messages |
 | `GET`    | `/api/remote-sources`         | List configured sources (config + operational status) |
 | `POST`   | `/api/remote-sources`         | Create a source |
 | `PATCH`  | `/api/remote-sources/:id`     | Update a source |

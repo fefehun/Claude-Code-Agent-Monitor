@@ -1,5 +1,8 @@
 /**
  * @file WebSocket functionalities for real-time communication with clients, including connection management, heartbeat for detecting dead connections, and broadcasting messages to all connected clients.
+ * HTTP upgrades are routed by path: `<base>/ws` is the dashboard UI socket and
+ * any extra route (e.g. `<base>/agent-ws` for CCAM machine agents) is handed to
+ * the handler registered with {@link registerUpgradeRoute}.
  * @author Son Nguyen <hoangson091104@gmail.com>
  */
 
@@ -7,13 +10,26 @@ const { WebSocketServer } = require("ws");
 const { isHostAllowed, isWebSocketAuthorized } = require("./lib/security");
 
 let wss = null;
+const upgradeRoutes = new Map();
+let upgradeServer = null;
+let upgradeListener = null;
+
+/**
+ * Route WebSocket upgrades for `pathname` (already including the base URL) to
+ * `handler(req, socket, head)`. Used by the CCAM agent hub.
+ */
+function registerUpgradeRoute(pathname, handler) {
+  upgradeRoutes.set(pathname, handler);
+}
 
 function initWebSocket(server, baseUrl = "") {
   // Express middleware doesn't run on WS upgrades, so enforce the same Host
   // allowlist (anti DNS-rebinding) and optional token here (GHSA-gr74-4xfh-6jw9).
+  // noServer + one upgrade router: a `server`-attached WebSocketServer would
+  // answer 400 to every other upgrade path, including the agent hub's.
+  const uiPath = `${baseUrl}/ws`;
   wss = new WebSocketServer({
-    server,
-    path: `${baseUrl}/ws`,
+    noServer: true,
     maxPayload: 64 * 1024,
     verifyClient(info, done) {
       if (!isHostAllowed(info.req.headers.host)) return done(false, 403, "host not allowed");
@@ -21,6 +37,28 @@ function initWebSocket(server, baseUrl = "") {
       return done(true);
     },
   });
+
+  upgradeServer = server;
+  upgradeListener = (req, socket, head) => {
+    let pathname = "";
+    try {
+      pathname = new URL(req.url, "http://localhost").pathname;
+    } catch {
+      /* malformed → rejected below */
+    }
+    if (pathname === uiPath && wss) {
+      wss.handleUpgrade(req, socket, head, (ws) => wss.emit("connection", ws, req));
+      return;
+    }
+    const route = upgradeRoutes.get(pathname);
+    if (route) {
+      route(req, socket, head);
+      return;
+    }
+    socket.write("HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n");
+    socket.destroy();
+  };
+  server.on("upgrade", upgradeListener);
 
   wss.on("connection", (ws) => {
     ws.isAlive = true;
@@ -90,6 +128,11 @@ function getConnectionCount() {
  * clients first lets the HTTP server drain and close promptly.
  */
 function closeWebSocket() {
+  if (upgradeServer && upgradeListener) {
+    upgradeServer.removeListener("upgrade", upgradeListener);
+    upgradeServer = null;
+    upgradeListener = null;
+  }
   if (!wss) return;
   wss.clients.forEach((client) => {
     try {
@@ -106,4 +149,10 @@ function closeWebSocket() {
   wss = null;
 }
 
-module.exports = { initWebSocket, broadcast, getConnectionCount, closeWebSocket };
+module.exports = {
+  initWebSocket,
+  broadcast,
+  getConnectionCount,
+  closeWebSocket,
+  registerUpgradeRoute,
+};

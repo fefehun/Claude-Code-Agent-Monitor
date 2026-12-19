@@ -155,6 +155,16 @@ function getRemotePushToken() {
   return readSecret("REMOTE_PUSH_TOKEN", "REMOTE_PUSH_TOKEN_FILE");
 }
 
+/**
+ * Token that CCAM machine agents present (Authorization: Bearer, header only)
+ * on the `/agent-ws` upgrade. Unset = the agent hub is disabled. Separate from
+ * the hook token: an agent mirrors whole transcripts and answers dashboard
+ * requests, so operators opt into it explicitly.
+ */
+function getAgentToken() {
+  return readSecret("DASHBOARD_AGENT_TOKEN", "DASHBOARD_AGENT_TOKEN_FILE");
+}
+
 function tokensMatch(provided, expected) {
   if (typeof provided !== "string" || provided.length === 0) return false;
   const a = Buffer.from(provided);
@@ -273,6 +283,7 @@ function isWebSocketAuthorized(req) {
 }
 
 module.exports = {
+  getAgentToken,
   LOOPBACK_HOSTS,
   resolveHost,
   isLoopbackHostname,

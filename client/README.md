@@ -460,6 +460,9 @@ Server broadcasts these event types over WebSocket:
 | `tool.executed` | Tool execution record | PostToolUse hook |
 | `notification.received` | Notification object | Notification hook |
 | `remote_source.status` | `{ id, status, error?, providers?, last_sync_at? }` (`status`: `idle`/`syncing`/`ok`/`error`/`deleted`; each provider can also be `unavailable`) | Remote Data Source sync poller + `/api/remote-sources` routes |
+| `machine_updated` | `Machine` (see `lib/types.ts`) | CCAM agent connect/disconnect, census, or `/api/machines` change — Settings › Machines and the machine pickers update live |
+| `machine_removed` | `{ id }` | `DELETE /api/machines/:id` |
+| `machine_sync` | `{ id, state, files?, imported?, tagged?, message? }` (`state`: `uploading`/`importing`/`done`/`error`) | `POST /api/machines/:id/sync` history job |
 | `remote_data.updated` | `{ sourceId, source, label?, counters?, providers?, last_sync_at? }` | Emitted once per successful remote sync; provider-aware counters trigger stats/cost/session refetches. The server also broadcasts `session_created` / `session_updated` (and main-agent frames) for each mirrored session so Kanban/Sessions update immediately |
 
 ### EventBus Pattern

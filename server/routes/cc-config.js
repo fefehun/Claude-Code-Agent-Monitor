@@ -13,12 +13,16 @@
  * and the live settings.json files stay read-only because they are written
  * concurrently by the running Claude Code CLI.
  *
+ * With `?machine=<id>` every operation runs on that machine through its CCAM
+ * agent (server/lib/agent-hub.js); writes additionally need the machine's
+ * dashboard-side and agent-side write permission.
+ *
  * @author Son Nguyen <hoangson091104@gmail.com>
  */
 
 const { Router } = require("express");
-const cc = require("../lib/cc-discovery");
-const ccMutate = require("../lib/cc-mutate");
+const { WRITE_OPS, runCcConfigOp } = require("../lib/cc-config-ops");
+const agentHub = require("../lib/agent-hub");
 const { broadcast } = require("../websocket");
 
 const router = Router();
@@ -31,125 +35,80 @@ function emitChanged(payload) {
   }
 }
 
-// Map mutate-error codes → HTTP status. Anything unmapped is a 500.
-const ERR_TO_STATUS = {
-  EBADTYPE: 400,
-  EBADSCOPE: 400,
-  EBADNAME: 400,
-  EBADPROJECT: 400,
-  EBADCONTENT: 400,
-  ETOOLARGE: 413,
-  EOUTOFROOT: 400,
-  ENOTFOUND: 404,
-};
-
-function mutateError(res, err) {
-  const status = ERR_TO_STATUS[err.code] || 500;
-  return res
-    .status(status)
-    .json({ error: { code: err.code || "EINTERNAL", message: err.message } });
+function sendError(res, status, code, message) {
+  return res.status(status).json({ error: { code, message } });
 }
 
-function scopeOf(req) {
-  const s = String(req.query.scope || "all");
-  return s === "user" || s === "project" ? s : "all";
+/**
+ * Run `op` locally, or on `?machine=<id>` through its agent. Remote writes
+ * require both the dashboard-side `allow_write` toggle and the agent's own
+ * write opt-in, so neither side alone can modify another machine's files.
+ */
+function handle(op) {
+  return async (req, res) => {
+    if (req.query.machine !== undefined && typeof req.query.machine !== "string") {
+      return sendError(res, 400, "EBADREQ", "machine must be a single id");
+    }
+    const machineId = typeof req.query.machine === "string" ? req.query.machine : "";
+    const { machine: _machine, ...query } = req.query || {};
+    const body = req.body || {};
+    if (!machineId) {
+      const result = runCcConfigOp(op, { query, body });
+      if (result.changed) emitChanged(result.changed);
+      return res.status(result.status).json(result.body);
+    }
+    const row = agentHub.getMachine(machineId);
+    if (!row || row.revoked) return sendError(res, 404, "ENOMACHINE", "machine not found");
+    if (!agentHub.isOnline(machineId)) {
+      return sendError(res, 503, "ENOAGENT", "the machine's CCAM agent is not connected");
+    }
+    if (WRITE_OPS.has(op)) {
+      if (!row.allow_write || !agentHub.agentCapabilities(machineId).write) {
+        return sendError(
+          res,
+          403,
+          "EWRITEDISABLED",
+          "configuration writes are not enabled for this machine"
+        );
+      }
+    }
+    try {
+      const result = await agentHub.rpc(machineId, "ccconfig", { op, query, body });
+      const status = Number.isInteger(result && result.status) ? result.status : 502;
+      if (result && result.changed) emitChanged({ ...result.changed, machine: machineId });
+      return res.status(status).json(result ? result.body : null);
+    } catch (err) {
+      const status =
+        err.code === "ENOAGENT" ? 503 : err.code === "ETIMEOUT" ? 504 : err.status || 502;
+      return sendError(res, status, err.code || "EAGENT", err.message);
+    }
+  };
 }
 
-function cwdOf(req) {
-  // The dashboard server's own cwd is the natural "project" — but allow
-  // override via ?cwd= so the user can inspect another working dir without
-  // restarting the server.
-  const c = typeof req.query.cwd === "string" && req.query.cwd ? req.query.cwd : null;
-  return c || process.cwd();
-}
-
-router.get("/overview", (req, res) => {
-  res.json(cc.readOverview({ cwd: cwdOf(req) }));
-});
-
-router.get("/skills", (req, res) => {
-  res.json({ items: cc.readSkills({ scope: scopeOf(req), cwd: cwdOf(req) }) });
-});
-
-router.get("/agents", (req, res) => {
-  res.json({ items: cc.readAgents({ scope: scopeOf(req), cwd: cwdOf(req) }) });
-});
-
-router.get("/commands", (req, res) => {
-  res.json({ items: cc.readCommands({ scope: scopeOf(req), cwd: cwdOf(req) }) });
-});
-
-router.get("/output-styles", (req, res) => {
-  res.json({ items: cc.readOutputStyles({ scope: scopeOf(req), cwd: cwdOf(req) }) });
-});
-
-router.get("/plugins", (_req, res) => {
-  res.json(cc.readPlugins());
-});
-
-router.get("/mcp", (req, res) => {
-  res.json(cc.readMcpServers({ cwd: cwdOf(req) }));
-});
-
-router.get("/hooks", (req, res) => {
-  res.json({ items: cc.readHooks({ cwd: cwdOf(req) }) });
-});
-
-router.get("/settings", (req, res) => {
-  res.json({ items: cc.readSettings({ cwd: cwdOf(req) }) });
-});
-
-router.get("/memory", (req, res) => {
-  res.json({ items: cc.readMemory({ cwd: cwdOf(req) }) });
-});
-
-router.get("/marketplaces", (_req, res) => {
-  res.json(cc.readMarketplaces());
-});
-
-router.get("/keybindings", (_req, res) => {
-  res.json(cc.readKeybindings());
-});
+router.get("/overview", handle("overview"));
+router.get("/skills", handle("skills"));
+router.get("/agents", handle("agents"));
+router.get("/commands", handle("commands"));
+router.get("/output-styles", handle("output-styles"));
+router.get("/plugins", handle("plugins"));
+router.get("/mcp", handle("mcp"));
+router.get("/hooks", handle("hooks"));
+router.get("/settings", handle("settings"));
+router.get("/memory", handle("memory"));
+router.get("/marketplaces", handle("marketplaces"));
+router.get("/keybindings", handle("keybindings"));
 
 // PUT /api/cc-config/keybindings — structured overwrite of the user's
 // ~/.claude/keybindings.json. Body: { groups: [{ context, bindings: [{ key,
 // action }] }] }. Backs the file up first and preserves top-level metadata.
-router.put("/keybindings", (req, res) => {
-  const { groups } = req.body || {};
-  if (!Array.isArray(groups)) {
-    return res
-      .status(400)
-      .json({ error: { code: "EBADREQ", message: "groups array is required" } });
-  }
-  try {
-    const result = ccMutate.writeKeybindings({ groups });
-    emitChanged({ action: "write", type: "keybindings", name: null, project: null });
-    res.json(result);
-  } catch (err) {
-    return mutateError(res, err);
-  }
-});
+router.put("/keybindings", handle("keybindings.write"));
 
-router.get("/statusline", (_req, res) => {
-  res.json(cc.readStatusline());
-});
-
-router.get("/hook-scripts", (_req, res) => {
-  res.json(cc.readHookScripts());
-});
+router.get("/statusline", handle("statusline"));
+router.get("/hook-scripts", handle("hook-scripts"));
 
 // GET /api/cc-config/file?path=/abs/path  — return body of a single file.
 // Path must resolve under CLAUDE_HOME, project .claude/, or be project CLAUDE.md.
-router.get("/file", (req, res) => {
-  const p = req.query.path;
-  if (typeof p !== "string" || !p) {
-    return res.status(400).json({ error: { code: "BAD_PATH", message: "path is required" } });
-  }
-  const result = cc.readFileSafe(p, { cwd: cwdOf(req) });
-  if (result.error)
-    return res.status(400).json({ error: { code: "READ_DENIED", message: result.error } });
-  res.json(result);
-});
+router.get("/file", handle("file.read"));
 
 // ── Phase-2 mutation endpoints ─────────────────────────────────────────
 //
@@ -159,44 +118,8 @@ router.get("/file", (req, res) => {
 //
 // Plugins, MCP, hooks-in-settings, and settings.json files are intentionally
 // not mutable here. See cc-mutate.js for the rationale.
-
-router.put("/file", (req, res) => {
-  const { scope, type, name, content, project } = req.body || {};
-  if (typeof scope !== "string" || typeof type !== "string") {
-    return res
-      .status(400)
-      .json({ error: { code: "EBADREQ", message: "scope and type are required" } });
-  }
-  try {
-    const result = ccMutate.writeArtifact({ scope, type, name, content, project, cwd: cwdOf(req) });
-    emitChanged({ action: "write", scope, type, name: name || null, project: project || null });
-    res.json(result);
-  } catch (err) {
-    return mutateError(res, err);
-  }
-});
-
-router.delete("/file", (req, res) => {
-  const { scope, type, name, project } = req.body || {};
-  if (typeof scope !== "string" || typeof type !== "string") {
-    return res
-      .status(400)
-      .json({ error: { code: "EBADREQ", message: "scope and type are required" } });
-  }
-  try {
-    const result = ccMutate.deleteArtifact({ scope, type, name, project, cwd: cwdOf(req) });
-    emitChanged({ action: "delete", scope, type, name: name || null, project: project || null });
-    res.json(result);
-  } catch (err) {
-    return mutateError(res, err);
-  }
-});
-
-router.get("/backups", (req, res) => {
-  const scope =
-    req.query.scope === "user" || req.query.scope === "project" ? req.query.scope : undefined;
-  const type = typeof req.query.type === "string" ? req.query.type : undefined;
-  res.json({ items: ccMutate.listBackups({ scope, type, cwd: cwdOf(req) }) });
-});
+router.put("/file", handle("file.write"));
+router.delete("/file", handle("file.delete"));
+router.get("/backups", handle("backups"));
 
 module.exports = router;

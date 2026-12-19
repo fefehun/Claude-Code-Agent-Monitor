@@ -2,13 +2,15 @@
   "name": "agent-dashboard",
   "version": "2.5.1",
   "bin": {
-    "ccam": "bin/ccam.js"
+    "ccam": "bin/ccam.js",
+    "ccam-agent": "agent/cli.js"
   },
   "description": "Real-time dashboard for tracking Claude Code, Cursor, and Codex agent activity",
   "private": true,
   "type": "commonjs",
   "main": "server/index.js",
   "files": [
+    "agent",
     "server",
     "scripts",
     "data",
@@ -118,7 +120,8 @@
     "docker:down": "docker compose down",
     "docker:full:up": "docker compose -f docker-compose.full.yml --profile mcp --profile edge up -d --build",
     "docker:full:down": "docker compose -f docker-compose.full.yml --profile mcp --profile edge down",
-    "deploy:validate": "bash deployments/scripts/validate-deployment.sh"
+    "deploy:validate": "bash deployments/scripts/validate-deployment.sh",
+    "agent": "node agent/cli.js"
   },
   "dependencies": {
     "adm-zip": "0.6.0",

@@ -214,6 +214,37 @@ matching. The hook remains fail-safe and non-blocking: invalid configuration,
 connection failures, timeouts, or authentication failures never block Claude
 Code or Codex.
 
+To write those settings into the Claude Code hook commands themselves (so every
+Claude session on the machine reports remotely without extra environment), install
+the hooks on that machine with:
+
+```bash
+node scripts/install-hooks.js --claude \
+  --dashboard-url https://agent-monitor.example.com \
+  --hook-token-file /secure/path/hook-token
+```
+
+The URL must be HTTPS (plain HTTP only for loopback) and the token file an absolute
+path; values containing quotes, `$`, backticks, backslashes, or whitespace are
+refused. A remote-dashboard install is allowed inside a container (it runs where
+Claude Code runs, so the container guard below does not apply).
+
+Remote deliveries name the sending machine: the body carries
+`machine: { id, secret, hostname, projects_dir, platform }`, read from (or created
+in) `~/.ccam/machines/<hash>.json` (`CCAM_STATE_DIR` overrides the directory; an id
+from an earlier `<CLAUDE_HOME>/ccam-machine-id` is adopted). The dashboard pins the
+secret's hash on first contact and answers `403 EMACHINE` to hooks that claim the
+machine with another secret, or that come from a revoked machine. A hook never
+re-routes a session that already exists without (or with another) machine. The
+dashboard records the machine, tags
+`sessions.machine_id`, and rewrites `transcript_path` to the machine's CCAM agent
+mirror under `<dataDir>/machines/<id>/projects` (the origin path is kept in the
+event as `origin_transcript_path`). With the machine's agent connected, every
+transcript-derived feature works for that session; liveness for it comes from the
+agent's process census instead of this host's process table. See
+[Multi-Machine Monitoring](../README-EN.md#multi-machine-monitoring-ccam-agent).
+Loopback deliveries never carry `machine`, so a same-host dashboard is unchanged.
+
 The supplied Nginx edge returns `404` for `/api/hooks/*` by default. Remote hook
 ingestion is enabled explicitly by mounting
 `deployments/nginx/snippets/hooks-proxy.conf` and terminating TLS before Nginx.

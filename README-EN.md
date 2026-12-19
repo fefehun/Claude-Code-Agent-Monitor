@@ -99,6 +99,7 @@ A professional dashboard to track and visualize Claude Code, Cursor, and Codex a
 - [Tabby — Floating Cat Companion](#tabby--floating-cat-companion)
 - [Sound Cues](#sound-cues)
 - [Connection Status Modal](#connection-status-modal)
+- [Multi-Machine Monitoring (CCAM Agent)](#multi-machine-monitoring-ccam-agent)
 - [VS Code Extension](#vs-code-extension)
 - [Desktop App (macOS & Windows)](#desktop-app-macos--windows)
 - [Data Storage](#data-storage)
@@ -343,6 +344,7 @@ The dashboard covers the complete local agent lifecycle. Detailed operational co
 | **Pre-Existing Session Detection** | Startup import marks recently modified transcripts active, and later Stop events reactivate imported completed or abandoned sessions before updating them. |
 | **Continuous Project Sync** | An immediate startup sweep, debounced filesystem watcher, and `DASHBOARD_SESSION_SYNC_MS` poll, default 30 seconds, share an mtime cache and coalesced scan. Only new or advanced files reparse, with Linux-safe watcher scope and live session broadcasts. |
 | **Remote Data Sources** | SSH sources independently mirror Claude and Codex homes through `scp` or WSL `tar`, tag `sessions.source`, reconcile lifecycle, and remain healthy if either provider works. Polling defaults to 15 seconds; stale fallback affects only the failed provider. Credentials remain with host SSH. |
+| **Multi-Machine Monitoring (CCAM Agent)** | A machine agent, embedded in the VS Code extension or run as `ccam-agent`, keeps one outbound WebSocket (`/agent-ws`, `DASHBOARD_AGENT_TOKEN`) to a remote dashboard. It mirrors the machine's Claude Code transcripts, reports live `claude` processes, and answers dashboard requests, so Conversation, cost, subagents, workflows, status, images, Agent Config, and Run work for every machine. Writes and runs need both a per-machine dashboard toggle and the agent's own opt-in. |
 | **Remote Push Ingestion** | `POST /api/hooks/ingest-batch` sends session totals and events from machines behind NAT, while `POST /api/hooks/ingest-transcript` adds offset-checked main and subagent JSONL for titles, history, tokens, and subagent import. Both stay disabled until `REMOTE_PUSH_TOKEN` or `REMOTE_PUSH_TOKEN_FILE` is configured, and reject query-string credentials and locally owned sessions; `ingest-transcript` authenticates before its larger parser runs. |
 | **Responsive Design** | Mobile layouts stack grids, scroll wide tables, and collapse navigation. |
 | **UI Localization** | English, Chinese, Vietnamese, Korean, and Spanish cover UI copy, accessibility labels, workflow explanations and tooltips, model-pricing guidance, provider homes, and Import History. |
@@ -652,6 +654,14 @@ flowchart LR
 | `DASHBOARD_ENV_PATH` | repo `.env` | Writable dotenv file used to persist provider-home overrides; containers default to `/app/config/.env`. |
 | `CCAM_DASHBOARD_URL` | localhost discovery | Remote hook destination. Non-loopback URLs require HTTPS and a hook token. |
 | `CCAM_HOOK_TOKEN` / `CCAM_HOOK_TOKEN_FILE` | unset | Hook-client credential sent as `x-ccam-hook-token`. |
+| `DASHBOARD_AGENT_TOKEN` / `DASHBOARD_AGENT_TOKEN_FILE` | unset | Enables the CCAM machine-agent hub at `<base>/agent-ws` (Bearer header only). Unset answers agent upgrades with 503. |
+| `DASHBOARD_AGENT_MAX_FILE_MB` | `512` | Maximum mirrored size in MiB of one machine file. |
+| `DASHBOARD_AGENT_MAX_MACHINE_GB` | `50` | Mirror quota in GiB per machine. |
+| `DASHBOARD_AGENT_MAX_MACHINES` | `200` | Maximum number of registered machines. |
+| `CCAM_STATE_DIR` | `~/.ccam/machines` | Where a monitored machine keeps its CCAM machine id, secret, and agent lock. |
+| `CCAM_AGENT_TOKEN` / `CCAM_AGENT_TOKEN_FILE` | unset | `ccam-agent` credential (the dashboard's `DASHBOARD_AGENT_TOKEN`). |
+| `CCAM_AGENT_ALLOW_WRITE` / `CCAM_AGENT_ALLOW_RUN` | off | `ccam-agent` opt-in for remote Agent Config writes / Run launches on that machine. |
+| `CCAM_AGENT_PROJECTS` | all | Comma-separated project working directories `ccam-agent` mirrors. |
 
 To try a local subpath, add `DASHBOARD_BASE_URL=/dashboard` to the repository-root `.env`, run `npm run dev`, and open `http://localhost:5173/dashboard/`. To serve the built UI locally, also add `NODE_ENV=production` to `.env`, run `npm run build` followed by `npm start`, and open `http://localhost:4820/dashboard/`. Use the ports printed by the servers if they differ. Any reverse proxy must forward the prefix unchanged.
 
@@ -1596,6 +1606,21 @@ Click the **Live** / **Disconnected** pill in the sidebar footer to open a small
 
 ---
 
+## Multi-Machine Monitoring (CCAM Agent)
+
+One dashboard can monitor Claude Code on many machines — laptops, servers, and code-server or Dev Container workspaces — even when it runs in a container on another host. Each machine needs two things: hooks that report events to the dashboard over HTTPS, and the **CCAM machine agent**, which keeps one outbound WebSocket to `<dashboard>/agent-ws`. No machine opens an inbound port.
+
+The agent mirrors the machine's Claude Code `projects/` files (main and subagent transcripts, `.meta.json`, workflow journals) into `<data dir>/machines/<machine id>/projects` with offset-checked appends, so every transcript feature works for remote sessions: Conversation, tokens and cost, model, titles, subagents, task progress, compactions, API-error and Esc-interrupt detection, and workflows. It reports which `claude` processes are alive, which drives session liveness for that machine. On request it uploads older sessions, serves screenshots referenced by a session, runs Agent Config operations, and starts `claude` for the Run page.
+
+1. **Dashboard:** set `DASHBOARD_TOKEN`, `DASHBOARD_HOOK_TOKEN`, and `DASHBOARD_AGENT_TOKEN` (or their `_FILE` variants), serve it over HTTPS with WebSocket upgrades on `/ws` and `/agent-ws`, and list its host name in `DASHBOARD_ALLOWED_HOSTS`.
+2. **Hooks on each machine:** `node scripts/install-hooks.js --claude --dashboard-url https://monitor.example.com --hook-token-file /path/to/hook-token`. The handler names the machine with an id and secret kept in `~/.ccam/machines/` (override with `CCAM_STATE_DIR`), so the dashboard links each session to that machine's mirror. The dashboard pins the secret on first contact, so a holder of the shared tokens cannot impersonate another machine.
+3. **Agent on each machine:** in VS Code set `claudeCodeAgentMonitor.serverUrl` and run **Claude Code: Set Machine Agent Token**; the extension runs the agent while that window is open. Without VS Code, run `ccam-agent --server https://monitor.example.com --token-file /path/to/agent-token` (for example as a service).
+
+**Settings → Machines** lists every machine with its agent state, live process count, and permissions. Remote Agent Config writes and Run launches need both the machine's dashboard toggle and the agent's own opt-in (`agent.allowWrite` / `agent.allowRun` in VS Code, `--allow-write` / `--allow-run` for `ccam-agent`). **Sync history** uploads and imports older sessions, **Revoke** disconnects a machine, and an **Open in Editor link** template (for example `vscode://vscode-remote/ssh-remote+host{path}`) opens remote session folders. The Agent Config and Run pages gain a machine picker.
+
+> [!NOTE]
+> Sessions modified in the last two days are mirrored automatically (`agent.backfillDays` / `--backfill-days`); restrict the mirror to selected projects with `agent.projects` / `--project`, and files above `agent.maxFileMb` / `--max-file-mb` (default 512 MB) are skipped. One agent runs per Claude home; additional VS Code windows wait in standby. Remote runs accept only the Run page's own flags (never `bypassPermissions`), Agent Config never serves `.credentials.json`, and a revoked machine stays listed until it is restored.
+
 ## VS Code Extension
 
 The **Claude Code Agent Monitor** is available as a first-class VS Code extension, allowing you to monitor your AI agents without leaving your editor.
@@ -1619,7 +1644,7 @@ The **Claude Code Agent Monitor** is available as a first-class VS Code extensio
 
 #### Remote dashboard
 
-Set `claudeCodeAgentMonitor.serverUrl` in the VS Code settings (for example `https://agent-monitor.example.com`) and run **Claude Code: Set Dashboard Token**; the token is kept in VS Code SecretStorage. The sidebar, status bar, and dashboard tab then use that server instead of the local ports 5173 / 4820. Leave the setting empty to keep the local behavior.
+Set `claudeCodeAgentMonitor.serverUrl` in the VS Code settings (for example `https://agent-monitor.example.com`) and run **Claude Code: Set Dashboard Token**; the token is kept in VS Code SecretStorage. The sidebar, status bar, and dashboard tab then use that server instead of the local ports 5173 / 4820. Leave the setting empty to keep the local behavior. With a remote server the extension also runs the [CCAM machine agent](#multi-machine-monitoring-ccam-agent) once **Claude Code: Set Machine Agent Token** has stored the `DASHBOARD_AGENT_TOKEN`; its state appears in the status bar.
 
 For detailed developer configuration, see the [.vscode](./.vscode) and [vscode-extension](./vscode-extension) directories.
 

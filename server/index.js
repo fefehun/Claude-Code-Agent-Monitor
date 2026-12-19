@@ -55,6 +55,7 @@ const codexConfigRouter = require("./routes/codex-config");
 const runRouter = require("./routes/run");
 const alertsRouter = require("./routes/alerts");
 const webhooksRouter = require("./routes/webhooks");
+const machinesRouter = require("./routes/machines");
 const remoteSourcesRouter = require("./routes/remote-sources");
 const metricsRouter = require("./routes/metrics");
 
@@ -124,6 +125,7 @@ function createApp() {
   app.use("/api/alerts", alertsRouter);
   app.use("/api/webhooks", webhooksRouter);
   app.use("/api/remote-sources", remoteSourcesRouter);
+  app.use("/api/machines", machinesRouter);
   app.use("/api/metrics", metricsRouter);
   app.get("/favicon.svg", (_req, res) => {
     res.type("image/svg+xml").sendFile(DASHBOARD_FAVICON_PATH);
@@ -262,6 +264,9 @@ function startServer(app, port) {
   const server = http.createServer(app);
   const baseUrl = normalizeBaseUrl(process.env.DASHBOARD_BASE_URL);
   initWebSocket(server, baseUrl);
+  // CCAM machine agents (outbound WebSocket from every monitored machine).
+  // Disabled until DASHBOARD_AGENT_TOKEN is set; upgrades then answer 503.
+  require("./lib/agent-hub").initAgentHub(baseUrl, hooksRouter.agentBridge);
 
   const isProduction = process.env.NODE_ENV === "production";
   if (isProduction) {
@@ -1570,6 +1575,7 @@ if (require.main === module) {
     // Drop realtime clients first — open WS sockets otherwise hold the HTTP
     // server open and stall the shutdown until the force-exit backstop fires.
     try {
+      require("./lib/agent-hub").closeAgentHub();
       require("./websocket").closeWebSocket();
     } catch {
       /* websocket may not be initialised */

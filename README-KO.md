@@ -98,6 +98,7 @@ Claude Code, Cursor, Codex 에이전트 세션, 도구 사용, 대화 기록, �
 - [Tabby — 떠다니는 고양이 동반자](#tabby--떠다니는-고양이-동반자)
 - [사운드 큐](#사운드-큐)
 - [연결 상태 모달](#연결-상태-모달)
+- [다중 머신 모니터링 (CCAM Agent)](#다중-머신-모니터링-ccam-agent)
 - [VS Code 확장](#vs-code-확장)
 - [데스크톱 앱 (macOS & Windows)](#데스크톱-앱-macos--windows)
 - [데이터 저장소](#데이터-저장소)
@@ -342,6 +343,7 @@ flowchart LR
 | **Pre-Existing Session Detection** | 시작 가져오기는 최근 수정된 트랜스크립트를 active로 표시하고, 이후 Stop 이벤트는 가져온 completed 또는 abandoned 세션을 업데이트하기 전에 다시 활성화합니다. |
 | **Continuous Project Sync** | 즉시 시작 sweep, debounce filesystem watcher, 기본 30초인 `DASHBOARD_SESSION_SYNC_MS` poll이 mtime cache와 coalesced scan을 공유합니다. 새로 생겼거나 진행된 파일만 다시 파싱하며, Linux에 안전한 watcher 범위와 실시간 session broadcast를 사용합니다. |
 | **Remote Data Sources** | SSH source는 `scp` 또는 WSL `tar`를 통해 Claude와 Codex home을 독립적으로 mirror하고, `sessions.source`를 tag하며, lifecycle을 조정하고, 두 provider 중 하나라도 작동하면 healthy 상태를 유지합니다. Polling 기본값은 15초이며 stale fallback은 실패한 provider에만 적용됩니다. 인증 정보는 host SSH에 남습니다. |
+| **Multi-Machine Monitoring (CCAM Agent)** | VS Code 확장에 내장되거나 `ccam-agent`로 실행되는 머신 Agent는 원격 대시보드로 향하는 outbound WebSocket(`/agent-ws`, `DASHBOARD_AGENT_TOKEN`) 하나를 유지합니다. 머신의 Claude Code 트랜스크립트를 mirror하고, 실행 중인 `claude` 프로세스를 보고하며, 대시보드 요청에 응답하므로 Conversation, 비용, Subagent, workflow, 상태, 이미지, Agent Config, Run이 모든 머신에서 작동합니다. 쓰기와 실행에는 머신별 대시보드 토글과 Agent 자체의 opt-in이 모두 필요합니다. |
 | **Remote Push Ingestion** | `POST /api/hooks/ingest-batch`는 NAT 뒤의 머신에서 세션 합계와 이벤트를 보내고, `POST /api/hooks/ingest-transcript`는 제목, 기록, token, Subagent 가져오기에 필요한 offset 검증 기반 main Agent 및 Subagent JSONL을 추가합니다. 두 route 모두 `REMOTE_PUSH_TOKEN` 또는 `REMOTE_PUSH_TOKEN_FILE`이 설정될 때까지 비활성 상태이며 query-string credential과 로컬 소유 세션을 거부합니다. `ingest-transcript`는 해당 route의 더 큰 parser가 실행되기 전에 인증합니다. |
 | **Responsive Design** | 모바일 레이아웃은 grid를 쌓고, 넓은 table을 scroll하며, navigation을 접습니다. |
 | **UI Localization** | 영어, 중국어, 베트남어, 한국어, 스페인어는 UI copy, accessibility label, workflow 설명과 tooltip, model-pricing 안내, provider home, Import History를 다룹니다. |
@@ -654,6 +656,14 @@ flowchart LR
 | `DASHBOARD_ENV_PATH` | 저장소 `.env` | Provider-home override를 저장하는 writable dotenv file입니다. Container 기본값은 `/app/config/.env`입니다. |
 | `CCAM_DASHBOARD_URL` | localhost 검색 | Remote Hook 목적지입니다. Non-loopback URL에는 HTTPS와 Hook token이 필요합니다. |
 | `CCAM_HOOK_TOKEN` / `CCAM_HOOK_TOKEN_FILE` | 미설정 | `x-ccam-hook-token`으로 전송되는 Hook-client credential입니다. |
+| `DASHBOARD_AGENT_TOKEN` / `DASHBOARD_AGENT_TOKEN_FILE` | 미설정 | `<base>/agent-ws`에서 CCAM 머신 Agent hub를 활성화합니다(Bearer header만 허용). 미설정 시 Agent upgrade 요청에 503으로 응답합니다. |
+| `DASHBOARD_AGENT_MAX_FILE_MB` | `512` | 머신 파일 하나의 최대 mirror 크기(MiB)입니다. |
+| `DASHBOARD_AGENT_MAX_MACHINE_GB` | `50` | 머신당 mirror 할당량(GiB)입니다. |
+| `DASHBOARD_AGENT_MAX_MACHINES` | `200` | 등록 가능한 최대 머신 수입니다. |
+| `CCAM_STATE_DIR` | `~/.ccam/machines` | 모니터링 대상 머신이 CCAM 머신 ID, 비밀 값, Agent 잠금을 보관하는 위치입니다. |
+| `CCAM_AGENT_TOKEN` / `CCAM_AGENT_TOKEN_FILE` | 미설정 | `ccam-agent` credential(대시보드의 `DASHBOARD_AGENT_TOKEN`)입니다. |
+| `CCAM_AGENT_ALLOW_WRITE` / `CCAM_AGENT_ALLOW_RUN` | 꺼짐 | 해당 머신에서 원격 Agent Config 쓰기 / Run 실행을 허용하는 `ccam-agent` opt-in입니다. |
+| `CCAM_AGENT_PROJECTS` | 전체 | `ccam-agent`가 mirror하는 프로젝트 작업 디렉터리 목록(쉼표 구분)입니다. |
 
 로컬에서 하위 경로를 시험하려면 저장소 루트의 `.env`에 `DASHBOARD_BASE_URL=/dashboard`를 추가하고 `npm run dev`를 실행한 다음 `http://localhost:5173/dashboard/`를 여세요. 빌드된 UI를 로컬에서 제공하려면 `.env`에 `NODE_ENV=production`도 추가하고 `npm run build`, `npm start` 순서로 실행한 다음 `http://localhost:4820/dashboard/`를 여세요. 서버가 다른 포트를 출력하면 해당 포트를 사용하세요. 모든 reverse proxy는 경로 접두사를 변경 없이 전달해야 합니다.
 
@@ -1591,6 +1601,21 @@ Tabby는 키보드로 조작할 수 있고, 말풍선에 `aria-live`를 사용�
 
 ---
 
+## 다중 머신 모니터링 (CCAM Agent)
+
+하나의 대시보드로 여러 머신(노트북, 서버, code-server 또는 Dev Container 작업 공간)의 Claude Code를 모니터링할 수 있으며, 대시보드가 다른 host의 컨테이너에서 실행되는 경우에도 마찬가지입니다. 각 머신에는 두 가지가 필요합니다. HTTPS로 대시보드에 이벤트를 보고하는 Hook, 그리고 `<dashboard>/agent-ws`로 향하는 outbound WebSocket 하나를 유지하는 **CCAM 머신 Agent**입니다. 어떤 머신도 inbound 포트를 열지 않습니다.
+
+Agent는 머신의 Claude Code `projects/` 파일(main Agent 및 Subagent 트랜스크립트, `.meta.json`, workflow journal)을 offset 검증 기반 append로 `<data dir>/machines/<machine id>/projects`에 mirror하므로, 원격 세션에서도 모든 트랜스크립트 기능이 작동합니다. Conversation, token과 비용, 모델, 제목, Subagent, 작업 진행 상황, compaction, API 오류 및 Esc 중단 감지, workflow가 여기에 포함됩니다. Agent는 어떤 `claude` 프로세스가 살아 있는지 보고하며, 이것이 해당 머신의 세션 liveness를 결정합니다. 요청이 있으면 이전 세션을 업로드하고, 세션이 참조하는 스크린샷을 제공하며, Agent Config 작업을 실행하고, Run 페이지를 위해 `claude`를 시작합니다.
+
+1. **대시보드:** `DASHBOARD_TOKEN`, `DASHBOARD_HOOK_TOKEN`, `DASHBOARD_AGENT_TOKEN`(또는 해당 `_FILE` 변형)을 설정하고, `/ws`와 `/agent-ws`에서 WebSocket upgrade를 지원하는 HTTPS로 제공하며, host 이름을 `DASHBOARD_ALLOWED_HOSTS`에 추가합니다.
+2. **각 머신의 Hook:** `node scripts/install-hooks.js --claude --dashboard-url https://monitor.example.com --hook-token-file /path/to/hook-token`. Handler가 `~/.ccam/machines/`(`CCAM_STATE_DIR`로 변경 가능)에 저장된 ID와 비밀 값으로 머신을 식별하므로 대시보드는 각 세션을 해당 머신의 mirror에 연결합니다. 대시보드는 첫 연결 때 비밀 값을 고정하므로 공유 토큰을 가진 사람이 다른 머신을 사칭할 수 없습니다.
+3. **각 머신의 Agent:** VS Code에서 `claudeCodeAgentMonitor.serverUrl`을 설정하고 **Claude Code: Set Machine Agent Token**을 실행합니다. 해당 창이 열려 있는 동안 확장이 Agent를 실행합니다. VS Code 없이 사용하려면 `ccam-agent --server https://monitor.example.com --token-file /path/to/agent-token`을 실행합니다(예: 서비스로).
+
+**설정 → Machines**는 모든 머신을 Agent 상태, 실행 중인 프로세스 수, 권한과 함께 나열합니다. 원격 Agent Config 쓰기와 Run 실행에는 머신의 대시보드 토글과 Agent 자체의 opt-in(VS Code에서는 `agent.allowWrite` / `agent.allowRun`, `ccam-agent`에서는 `--allow-write` / `--allow-run`)이 모두 필요합니다. **Sync history**는 이전 세션을 업로드하고 가져오며, **Revoke**는 머신의 연결을 끊고, **Open in Editor link** 템플릿(예: `vscode://vscode-remote/ssh-remote+host{path}`)은 원격 세션 폴더를 엽니다. Agent Config와 Run 페이지에는 머신 선택기가 추가됩니다.
+
+> [!NOTE]
+> 최근 2일 이내에 수정된 세션은 자동으로 mirror됩니다(`agent.backfillDays` / `--backfill-days`). `agent.projects` / `--project`로 mirror를 선택한 프로젝트로 제한할 수 있으며, `agent.maxFileMb` / `--max-file-mb`(기본값 512 MB)를 초과하는 파일은 건너뜁니다. Claude home당 하나의 Agent만 실행되며, 추가 VS Code 창은 standby 상태로 대기합니다. 원격 실행은 실행 페이지 자체의 플래그만 허용하며(`bypassPermissions`는 절대 허용하지 않음), Agent 설정은 `.credentials.json`을 제공하지 않고, 해지된 머신은 복원될 때까지 목록에 남습니다.
+
 ## VS Code 확장
 
 **Claude Code Agent Monitor**는 일급 VS Code 확장으로도 제공되어, 에디터를 떠나지 않고 AI 에이전트를 모니터링할 수 있습니다.
@@ -1614,7 +1639,7 @@ Tabby는 키보드로 조작할 수 있고, 말풍선에 `aria-live`를 사용�
 
 #### 원격 대시보드
 
-VS Code 설정에서 `claudeCodeAgentMonitor.serverUrl`(예: `https://agent-monitor.example.com`)을 지정하고 **Claude Code: Set Dashboard Token**을 실행하세요. 토큰은 VS Code SecretStorage에 보관됩니다. 그러면 사이드바, 상태 표시줄, 대시보드 탭이 로컬 포트 5173 / 4820 대신 해당 서버를 사용합니다. 로컬 동작을 유지하려면 이 설정을 비워 두세요.
+VS Code 설정에서 `claudeCodeAgentMonitor.serverUrl`(예: `https://agent-monitor.example.com`)을 지정하고 **Claude Code: Set Dashboard Token**을 실행하세요. 토큰은 VS Code SecretStorage에 보관됩니다. 그러면 사이드바, 상태 표시줄, 대시보드 탭이 로컬 포트 5173 / 4820 대신 해당 서버를 사용합니다. 로컬 동작을 유지하려면 이 설정을 비워 두세요. 원격 서버를 사용하면 **Claude Code: Set Machine Agent Token**으로 `DASHBOARD_AGENT_TOKEN`을 저장한 뒤 확장이 [CCAM 머신 Agent](#다중-머신-모니터링-ccam-agent)도 실행하며, 그 상태는 상태 표시줄에 표시됩니다.
 
 자세한 개발자 구성은 [.vscode](./.vscode) 및 [vscode-extension](./vscode-extension) 디렉터리를 참조하십시오.
 

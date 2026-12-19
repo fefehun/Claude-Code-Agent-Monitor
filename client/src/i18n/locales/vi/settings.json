@@ -14,7 +14,8 @@
     "remote": "Chỉ mở được phiên trên máy tính này. Truy cập CCAM qua localhost.",
     "missingFolder": "Phiên này không có đường dẫn thư mục làm việc tuyệt đối được hỗ trợ.",
     "hint": "Lưu trong trình duyệt này. Hãy cài trình soạn thảo trước và cho phép trình duyệt mở liên kết của nó. Chỉ mở thư mục, không mở hội thoại Agent. Thư mục phải tồn tại trên máy tính này; CCAM không thể phát hiện thư mục bị thiếu hoặc trình soạn thảo chưa cài đặt.",
-    "saveFailed": "Không thể lưu trình soạn thảo. Hãy bật bộ nhớ trình duyệt rồi thử lại."
+    "saveFailed": "Không thể lưu trình soạn thảo. Hãy bật bộ nhớ trình duyệt rồi thử lại.",
+    "remoteMachine": "Hãy đặt liên kết Mở trong trình soạn thảo cho máy của phiên này trong Cài đặt › Máy."
   },
   "subtitle": "Quản lý định giá, thông báo, dữ liệu và hooks",
   "exportData": "Xuất dữ liệu",
@@ -188,7 +189,8 @@
       "preserveNote": "Phải chọn ít nhất một sản phẩm.",
       "install": "Cài hooks đã chọn",
       "failed": "Không thể cài các hooks đã chọn."
-    }
+    },
+    "remoteMachines": "Hook từ xa từ {{count}} máy"
   },
   "notifications": {
     "title": "Thông báo",
@@ -656,5 +658,45 @@
     "remoteSourceBadgeTitle": "Được thu thập từ một máy từ xa",
     "retryLastError": "Đang thử lại. Lỗi gần nhất:"
   },
-  "cursorPathsNote": "Cursor được bao gồm trong phạm vi dashboard Claude Code. Lịch sử cục bộ được tự động phát hiện và lưu snapshot từ ~/.cursor; import SSH chỉ đồng bộ Claude không đồng bộ thư mục Cursor từ xa."
+  "cursorPathsNote": "Cursor được bao gồm trong phạm vi dashboard Claude Code. Lịch sử cục bộ được tự động phát hiện và lưu snapshot từ ~/.cursor; import SSH chỉ đồng bộ Claude không đồng bộ thư mục Cursor từ xa.",
+  "machines": {
+    "title": "Máy",
+    "description": "Các máy gửi dữ liệu tới bảng điều khiển này qua CCAM agent hoặc hook từ xa. Agent sao chép bản ghi Claude Code của từng máy về đây (hội thoại, chi phí, subagent, quy trình, trạng thái trực tiếp) và trả lời các yêu cầu của bảng điều khiển.",
+    "setupTitle": "Kết nối một máy",
+    "setupServer": "Trên bảng điều khiển, đặt DASHBOARD_AGENT_TOKEN (hoặc DASHBOARD_AGENT_TOKEN_FILE).",
+    "setupExtension": "Trong VS Code trên máy đó, đặt Claude Code Agent Monitor › Server Url và chạy “Claude Code: Set Machine Agent Token”.",
+    "setupCli": "Nếu không có VS Code, chạy ccam-agent --server <url> --token-file <file> bên cạnh Claude Code.",
+    "loading": "Đang tải danh sách máy…",
+    "empty": "Chưa có máy nào kết nối.",
+    "online": "Agent trực tuyến",
+    "offline": "Agent ngoại tuyến",
+    "hooksOnly": "Chỉ có hook — chưa có agent",
+    "revoked": "Đã thu hồi",
+    "agentVersion": "agent {{version}}",
+    "lastSeen": "Lần cuối thấy {{time}}",
+    "lastHook": "Hook gần nhất {{time}}",
+    "liveProcesses_one": "{{count}} tiến trình claude đang chạy",
+    "liveProcesses_other": "{{count}} tiến trình claude đang chạy",
+    "allowWrite": "Cho phép ghi cấu hình Agent",
+    "allowRun": "Cho phép khởi chạy từ trang Chạy",
+    "agentWriteOn": "Agent cho phép ghi trên máy này.",
+    "agentWriteOff": "Bản thân agent không cho phép ghi (agent.allowWrite / --allow-write).",
+    "agentRunOn": "Agent cho phép chạy trên máy này.",
+    "agentRunOff": "Bản thân agent không cho phép chạy (agent.allowRun / --allow-run).",
+    "label": "Nhãn",
+    "editorTemplate": "Liên kết Mở trong trình soạn thảo",
+    "editorTemplateHint": "Tùy chọn. {path} được thay bằng thư mục của phiên, ví dụ vscode://vscode-remote/ssh-remote+my-host{path} hoặc https://code.example.com/?folder={path}.",
+    "save": "Lưu",
+    "syncHistory": "Đồng bộ lịch sử",
+    "syncHistoryHint": "Tải lên và nhập các phiên Claude Code cũ hơn của máy này",
+    "sync_uploading": "Đang tải lên lịch sử…",
+    "sync_importing": "Đang nhập lịch sử…",
+    "syncDone": "Đã đồng bộ lịch sử: nhập {{imported}}, liên kết {{tagged}} phiên.",
+    "syncError": "Đồng bộ lịch sử thất bại: {{message}}",
+    "revoke": "Thu hồi",
+    "restore": "Khôi phục",
+    "forget": "Xóa khỏi danh sách",
+    "forgetTitle": "Xóa máy này?",
+    "forgetMessage": "{{name}} sẽ bị xóa khỏi danh sách và agent của nó bị ngắt kết nối. Các phiên của nó vẫn được giữ trong bảng điều khiển."
+  }
 }

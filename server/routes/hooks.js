@@ -39,6 +39,8 @@ const {
   resolveCursorSessionId,
 } = require("../lib/cursor-session-identity");
 const { getProjectsDir } = require("../lib/claude-home");
+const agentHub = require("../lib/agent-hub");
+const machineMirror = require("../lib/machine-mirror");
 const {
   TranscriptPathError,
   decodeBase64Strict,
@@ -1541,6 +1543,136 @@ router.post("/codex", (req, res) => {
   });
 });
 
+/**
+ * A remote hook that names its machine (scripts/hook-transport.js) is routed
+ * to that machine's CCAM agent mirror: its `transcript_path` is rewritten to
+ * the mirror copy so every transcript reader works on the dashboard host. The
+ * origin path is kept as `origin_transcript_path`. Returns null when the hook
+ * carries no (valid, unrevoked) machine.
+ */
+function routeHookToMachine(machine, data) {
+  if (!machine || !data || typeof data !== "object") return null;
+  let claim = null;
+  try {
+    claim = agentHub.recordHookMachine(machine);
+  } catch (err) {
+    console.warn(`[HOOKS] machine registry update failed: ${err.message}`);
+  }
+  if (!claim) return null;
+  if (claim.error) return { error: claim.error };
+  const row = claim.row;
+  // A session that already exists and belongs to the dashboard host or to
+  // another machine is never re-routed by a hook: only the machine that
+  // created the session may own it.
+  const existing =
+    typeof data.session_id === "string" ? stmts.getSession.get(data.session_id) : null;
+  if (existing && existing.machine_id !== row.id) return null;
+  const projectsDir =
+    typeof machine.projects_dir === "string" && machine.projects_dir
+      ? machine.projects_dir
+      : row.projects_dir;
+  let mirrorPath = null;
+  if (typeof data.transcript_path === "string" && data.transcript_path) {
+    mirrorPath = machineMirror.mapOriginToMirror(row.id, projectsDir, data.transcript_path);
+  }
+  const routed = { ...data, ccam_machine_id: row.id };
+  const existedBefore = !!existing;
+  if (mirrorPath) {
+    routed.origin_transcript_path = data.transcript_path;
+    routed.transcript_path = mirrorPath;
+  }
+  return { machineId: row.id, mirrorPath, data: routed, existedBefore };
+}
+
+/**
+ * Tag the session with its machine (first machine wins), point an older row
+ * that still stores the unreadable origin path at the mirror, and ask the
+ * agent for the files when the mirror does not have them yet.
+ */
+function bindSessionToMachine(sessionId, route) {
+  try {
+    const before = stmts.getSession.get(sessionId);
+    // routeHookToMachine already refused sessions owned elsewhere; a row that
+    // existed untagged before this hook (a local session) is not adopted.
+    if (before && before.machine_id && before.machine_id !== route.machineId) return;
+    if (!before || !before.machine_id) {
+      if (route.existedBefore) return;
+      stmts.setSessionMachine.run(route.machineId, sessionId);
+    }
+    const session = stmts.getSession.get(sessionId);
+    if (!session || session.machine_id !== route.machineId || !route.mirrorPath) return;
+    if (
+      session.transcript_path !== route.mirrorPath &&
+      (!session.transcript_path || !fs.existsSync(session.transcript_path))
+    ) {
+      stmts.replaceSessionTranscriptPath.run(route.mirrorPath, sessionId);
+    }
+    if (!fs.existsSync(route.mirrorPath)) agentHub.requestSessionSync(route.machineId, sessionId);
+  } catch (err) {
+    console.warn(`[HOOKS] machine binding for ${sessionId} failed: ${err.message}`);
+  }
+}
+
+/**
+ * Re-extract a machine session after its agent uploaded new transcript bytes
+ * (agent-hub debounces the calls). Same derived-data pass as the remote-push
+ * `RemoteSync` (tokens, model, titles, compactions, API errors, turn timings)
+ * plus the subagent scan, but the session keeps its normal local ownership so
+ * the watchdog and SessionEnd logic keep working on the mirror.
+ */
+function resyncMachineSession(machineId, sessionId) {
+  const session = stmts.getSession.get(sessionId);
+  if (!session || session.machine_id !== machineId) return;
+  const mainAbs = session.transcript_path;
+  if (!mainAbs || !fs.existsSync(mainAbs)) return;
+  if (!mainAbs.startsWith(machineMirror.mirrorProjectsDir(machineId))) return;
+  processEvent("RemoteSync", { session_id: sessionId, transcript_path: mainAbs, cwd: session.cwd });
+
+  // A session that already ended while the agent was still uploading its last
+  // lines: apply the SessionEnd error-tail decision to the complete copy.
+  const refreshed = stmts.getSession.get(sessionId);
+  if (refreshed && refreshed.status === "completed" && refreshed.ended_at) {
+    const endedAgoMs = Date.now() - Date.parse(refreshed.ended_at);
+    if (endedAgoMs >= 0 && endedAgoMs < 10 * 60_000) {
+      try {
+        const tail = transcriptCache.extract(mainAbs);
+        if (tail && isErrorAtTail(tail)) {
+          stmts.updateSession.run(null, "error", refreshed.ended_at, null, sessionId);
+          broadcast("session_updated", stmts.getSession.get(sessionId));
+        }
+      } catch {
+        /* best effort */
+      }
+    }
+  }
+
+  let parentModels = [];
+  try {
+    const mainResult = transcriptCache.extract(mainAbs);
+    const live = combineLiveSessionTokens(mainAbs, mainResult?.tokensByModel || null);
+    if (live)
+      parentModels = Object.values(live)
+        .map((b) => b.model)
+        .filter(Boolean);
+    if (mainResult?.latestModel) parentModels.push(mainResult.latestModel);
+  } catch {
+    /* the scan falls back to the stored session.model */
+  }
+  scanAndImportSubagents(dbModule, sessionId, mainAbs, { parentModels })
+    .then(({ created, reparented }) => {
+      if (created > 0 || reparented > 0) {
+        broadcast("session_updated", stmts.getSession.get(sessionId));
+      }
+    })
+    .catch(() => {});
+}
+
+/** Liveness for one machine's sessions from its agent's process census. */
+function machineLivenessReap(machineId, census) {
+  if (!census || !census.available) return;
+  livenessReap({ provider: "claude", machineId, _probe: { available: true, cwds: census.cwds } });
+}
+
 router.post("/event", (req, res) => {
   let { hook_type, data } = req.body;
   if (!hook_type || !data) {
@@ -1561,7 +1693,20 @@ router.post("/event", (req, res) => {
   const normalized = normalizeCursorHook(hook_type, data);
   hook_type = normalized.hookType;
   data = normalized.data;
+  const machineRoute = routeHookToMachine(req.body.machine, data);
+  if (machineRoute && machineRoute.error) {
+    const message =
+      machineRoute.error === "revoked"
+        ? "this machine was revoked on the dashboard"
+        : machineRoute.error === "full"
+          ? "the machine registry is full"
+          : "machine credential mismatch";
+    return res.status(403).json({ error: { code: "EMACHINE", message } });
+  }
+  if (machineRoute) data = machineRoute.data;
   const result = processEvent(hook_type, data, remotePush ? { remotePush: true } : null);
+  if (machineRoute && result && result.session_id)
+    bindSessionToMachine(result.session_id, machineRoute);
   if (!result) {
     return res.status(400).json({
       error: { code: "MISSING_SESSION", message: "session_id is required in data" },
@@ -1765,7 +1910,7 @@ async function watchdogTick() {
     // would misfire. Their lifecycle is owned by server/lib/remote-sync.js.
     const staleSessions = db
       .prepare(
-        `SELECT s.id, s.status, s.cwd,
+        `SELECT s.id, s.status, s.cwd, s.transcript_path,
                 (SELECT MAX(e.created_at) FROM events e WHERE e.session_id = s.id) as last_event,
                 (SELECT e.data FROM events e WHERE e.session_id = s.id
                  AND e.event_type IN ('SessionStart','UserPromptSubmit','PreToolUse','Stop','Notification')
@@ -1778,9 +1923,11 @@ async function watchdogTick() {
       .all(cutoff);
 
     for (const sess of staleSessions) {
-      // Try to get transcript_path from event data first
-      let tPath = null;
-      if (sess.last_data) {
+      // The session row's path wins when it exists (it is the CCAM agent
+      // mirror for machine sessions); then the latest event's path.
+      let tPath =
+        sess.transcript_path && fs.existsSync(sess.transcript_path) ? sess.transcript_path : null;
+      if (!tPath && sess.last_data) {
         try {
           tPath = JSON.parse(sess.last_data).transcript_path;
         } catch {}
@@ -1789,7 +1936,7 @@ async function watchdogTick() {
       // Claude slugifies cwd by replacing / with - and keeping the leading -
       if (!tPath && sess.cwd) {
         const slug = sess.cwd.replace(/[\/\.]/g, "-");
-        const candidate = path.join(os.homedir(), ".claude", "projects", slug, `${sess.id}.jsonl`);
+        const candidate = path.join(getProjectsDir(), slug, `${sess.id}.jsonl`);
         if (fs.existsSync(candidate)) tPath = candidate;
       }
       if (!tPath) continue;
@@ -1993,16 +2140,20 @@ async function watchdogTick() {
  * existing reactivation path. Watchdog ticks keep the gate, where it still
  * guards long-running steady-state work against transient probe misses.
  */
-function livenessCandidates(provider) {
+function livenessCandidates(provider, machineId = null) {
+  // Sessions owned by a CCAM machine agent are judged only by THAT machine's
+  // census (machineLivenessReap); this host's process table says nothing
+  // about them. Local probes therefore exclude every machine session.
   return db
     .prepare(
       `SELECT id, name, cwd, transcript_path, updated_at,
     source, provider, awaiting_input_since, awaiting_reason FROM sessions
     WHERE status = 'active' AND (source = 'local' OR source IS NULL)
       AND COALESCE(provider, 'claude') = ?
+      AND ${machineId ? "machine_id = ?" : "(machine_id IS NULL OR machine_id = '')"}
       AND ((cwd IS NOT NULL AND cwd <> '') OR (? = 'codex' AND transcript_path IS NOT NULL))`
     )
-    .all(provider, provider);
+    .all(...(machineId ? [provider, machineId, provider] : [provider, provider]));
 }
 function livenessEpoch(session) {
   let transcript = null;
@@ -2053,6 +2204,7 @@ function livenessReapAsync(options = {}) {
 function livenessReap({
   ignoreIdleGate = false,
   provider = "claude",
+  machineId = null,
   _probe,
   _rollouts,
   _before,
@@ -2068,7 +2220,7 @@ function livenessReap({
   // catch them. Their liveness is owned entirely by the sync/import path
   // (server/lib/remote-sync.js reconciles their status from the mirrored
   // transcript), so the local process probe must leave them alone.
-  const activeSessions = livenessCandidates(provider);
+  const activeSessions = livenessCandidates(provider, machineId);
   if (activeSessions.length === 0) return; // nothing to check — skip the ps/lsof cost
 
   const probe = _probe || liveness.probeLiveCwds(cli);
@@ -2107,7 +2259,9 @@ function livenessReap({
 
       let resolvedCwd;
       try {
-        resolvedCwd = path.resolve(sess.cwd);
+        // A machine's census reports its own (POSIX) paths; never resolve them
+        // against this host's filesystem semantics.
+        resolvedCwd = machineId ? path.posix.normalize(sess.cwd) : path.resolve(sess.cwd);
       } catch {
         continue;
       }
@@ -2905,3 +3059,7 @@ router.livenessReapAsync = livenessReapAsync;
 // Exposed as a narrow test seam for version-variant Codex hook payloads.
 router.codexTranscriptPath = codexTranscriptPath;
 module.exports = router;
+module.exports.agentBridge = {
+  resync: resyncMachineSession,
+  census: machineLivenessReap,
+};

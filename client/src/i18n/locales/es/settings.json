@@ -14,7 +14,8 @@
     "remote": "Solo se pueden abrir sesiones de este equipo. Accede a CCAM mediante localhost.",
     "missingFolder": "Esta sesión no tiene una ruta absoluta de directorio de trabajo compatible.",
     "hint": "Se guarda en este navegador. Instala primero el editor y permite que el navegador abra sus enlaces. Solo abre la carpeta, no la conversación del agente. La carpeta debe existir en este equipo; CCAM no puede detectar carpetas ausentes ni editores sin instalar.",
-    "saveFailed": "No se pudieron guardar los editores. Activa el almacenamiento del navegador e inténtalo de nuevo."
+    "saveFailed": "No se pudieron guardar los editores. Activa el almacenamiento del navegador e inténtalo de nuevo.",
+    "remoteMachine": "Define un enlace Abrir en el editor para la máquina de esta sesión en Configuración › Máquinas."
   },
   "subtitle": "Gestiona precios, notificaciones, datos y ganchos",
   "exportData": "Exportar Datos",
@@ -188,7 +189,8 @@
       "preserveNote": "Debe seleccionarse al menos un producto.",
       "install": "Instalar los ganchos seleccionados",
       "failed": "No se pudieron instalar los ganchos seleccionados."
-    }
+    },
+    "remoteMachines": "Hooks remotos de {{count}} máquina(s)"
   },
   "notifications": {
     "title": "Notificaciones",
@@ -656,5 +658,45 @@
     "remoteSourceBadgeTitle": "Recopilado desde una máquina remota",
     "retryLastError": "Reintentando. Último error:"
   },
-  "cursorPathsNote": "Cursor está incluido en el ámbito de Claude Code del panel. El historial local se detecta y conserva automáticamente desde ~/.cursor; las importaciones SSH solo de Claude no sincronizan carpetas remotas de Cursor."
+  "cursorPathsNote": "Cursor está incluido en el ámbito de Claude Code del panel. El historial local se detecta y conserva automáticamente desde ~/.cursor; las importaciones SSH solo de Claude no sincronizan carpetas remotas de Cursor.",
+  "machines": {
+    "title": "Máquinas",
+    "description": "Máquinas que informan a este panel mediante un agente CCAM o hooks remotos. El agente refleja aquí las transcripciones de Claude Code de cada máquina (conversación, coste, subagentes, flujos, estado en vivo) y responde a las solicitudes del panel.",
+    "setupTitle": "Conectar una máquina",
+    "setupServer": "En el panel, define DASHBOARD_AGENT_TOKEN (o DASHBOARD_AGENT_TOKEN_FILE).",
+    "setupExtension": "En VS Code de la máquina, define Claude Code Agent Monitor › Server Url y ejecuta “Claude Code: Set Machine Agent Token”.",
+    "setupCli": "Sin VS Code, ejecuta ccam-agent --server <url> --token-file <file> junto a Claude Code.",
+    "loading": "Cargando máquinas…",
+    "empty": "Todavía no se ha conectado ninguna máquina.",
+    "online": "Agente en línea",
+    "offline": "Agente desconectado",
+    "hooksOnly": "Solo hooks — aún sin agente",
+    "revoked": "Revocada",
+    "agentVersion": "agente {{version}}",
+    "lastSeen": "Visto por última vez {{time}}",
+    "lastHook": "Último hook {{time}}",
+    "liveProcesses_one": "{{count}} proceso claude activo",
+    "liveProcesses_other": "{{count}} procesos claude activos",
+    "allowWrite": "Permitir escrituras en la configuración del agente",
+    "allowRun": "Permitir lanzamientos desde la página Ejecutar",
+    "agentWriteOn": "El agente permite escrituras en esta máquina.",
+    "agentWriteOff": "El propio agente no permite escrituras (agent.allowWrite / --allow-write).",
+    "agentRunOn": "El agente permite ejecuciones en esta máquina.",
+    "agentRunOff": "El propio agente no permite ejecuciones (agent.allowRun / --allow-run).",
+    "label": "Etiqueta",
+    "editorTemplate": "Enlace Abrir en el editor",
+    "editorTemplateHint": "Opcional. {path} se sustituye por la carpeta de la sesión, p. ej. vscode://vscode-remote/ssh-remote+my-host{path} o https://code.example.com/?folder={path}.",
+    "save": "Guardar",
+    "syncHistory": "Sincronizar historial",
+    "syncHistoryHint": "Subir e importar las sesiones antiguas de Claude Code de esta máquina",
+    "sync_uploading": "Subiendo historial…",
+    "sync_importing": "Importando historial…",
+    "syncDone": "Historial sincronizado: {{imported}} importadas, {{tagged}} sesiones vinculadas.",
+    "syncError": "Falló la sincronización del historial: {{message}}",
+    "revoke": "Revocar",
+    "restore": "Restaurar",
+    "forget": "Olvidar",
+    "forgetTitle": "¿Olvidar esta máquina?",
+    "forgetMessage": "{{name}} se quita de la lista y su agente se desconecta. Sus sesiones permanecen en el panel."
+  }
 }

@@ -99,6 +99,7 @@ Tài liệu đã bản địa hóa: [`README-EN.md`](./README-EN.md) · [`README
 - [Tabby, mèo đồng hành nổi](#tabby-mèo-đồng-hành-nổi)
 - [Tín hiệu âm thanh](#tín-hiệu-âm-thanh)
 - [Hộp thoại trạng thái kết nối](#hộp-thoại-trạng-thái-kết-nối)
+- [Giám sát nhiều máy (CCAM Agent)](#giám-sát-nhiều-máy-ccam-agent)
 - [Tiện ích mở rộng VS Code](#tiện-ích-mở-rộng-vs-code)
 - [Ứng dụng máy tính để bàn (macOS & Windows)](#ứng-dụng-máy-tính-để-bàn-macos--windows)
 - [Lưu trữ dữ liệu](#lưu-trữ-dữ-liệu)
@@ -343,6 +344,7 @@ Dashboard bao quát toàn bộ vòng đời Agent cục bộ. Các hợp đồng
 | **Phát hiện phiên có sẵn** | Nhập khi khởi động đánh dấu transcript mới sửa gần đây là đang hoạt động, còn sự kiện Stop về sau kích hoạt lại phiên đã nhập ở trạng thái hoàn tất hoặc bị bỏ dở trước khi cập nhật. |
 | **Đồng bộ dự án liên tục** | Một lần quét ngay khi khởi động, watcher hệ thống tệp có debounce và poll `DASHBOARD_SESSION_SYNC_MS`, mặc định 30 giây, dùng chung cache mtime và lần quét hợp nhất. Chỉ tệp mới hoặc đã tiến lên được phân tích lại, với phạm vi watcher an toàn trên Linux và broadcast phiên trực tiếp. |
 | **Nguồn dữ liệu từ xa** | Nguồn SSH phản chiếu độc lập thư mục Claude và Codex qua `scp` hoặc `tar` của WSL, gắn `sessions.source`, đối chiếu vòng đời và vẫn khỏe nếu một trong hai nhà cung cấp hoạt động. Polling mặc định 15 giây; fallback cũ chỉ ảnh hưởng nhà cung cấp lỗi. Thông tin xác thực ở lại với SSH của máy chủ. |
+| **Giám sát nhiều máy (CCAM Agent)** | Một machine agent, nhúng trong tiện ích VS Code hoặc chạy dưới dạng `ccam-agent`, giữ một WebSocket gửi đi (`/agent-ws`, `DASHBOARD_AGENT_TOKEN`) tới một bảng điều khiển từ xa. Agent phản chiếu transcript Claude Code của máy, báo cáo các tiến trình `claude` đang chạy và trả lời yêu cầu của bảng điều khiển, nhờ đó Hội thoại, chi phí, Subagent, Quy trình, trạng thái, hình ảnh, Cấu hình Agent và Chạy Agent hoạt động với mọi máy. Thao tác ghi và lần chạy cần cả công tắc theo từng máy trên bảng điều khiển lẫn sự cho phép riêng của agent. |
 | **Tiếp nhận đẩy từ xa** | `POST /api/hooks/ingest-batch` gửi tổng phiên và sự kiện từ máy phía sau NAT, còn `POST /api/hooks/ingest-transcript` bổ sung JSONL của Agent chính và Subagent có kiểm tra offset để phục vụ tiêu đề, lịch sử, token và nhập Subagent. Cả hai đều tắt cho đến khi cấu hình `REMOTE_PUSH_TOKEN` hoặc `REMOTE_PUSH_TOKEN_FILE`, và từ chối thông tin xác thực trong query string cùng phiên sở hữu cục bộ; `ingest-transcript` xác thực trước khi parser lớn hơn của route này chạy. |
 | **Thiết kế thích ứng** | Bố cục di động xếp chồng lưới, cuộn bảng rộng và thu gọn điều hướng. |
 | **Bản địa hóa UI** | Tiếng Anh, Trung, Việt, Hàn và Tây Ban Nha bao quát nội dung UI, nhãn trợ năng, giải thích quy trình và tooltip, hướng dẫn định giá model, thư mục nhà cung cấp và Nhập lịch sử. |
@@ -652,6 +654,14 @@ flowchart LR
 | `DASHBOARD_ENV_PATH` | `.env` của kho mã | Tệp dotenv có thể ghi dùng để lưu override thư mục nhà cung cấp; container mặc định dùng `/app/config/.env`. |
 | `CCAM_DASHBOARD_URL` | phát hiện localhost | Đích hook từ xa. URL không phải loopback bắt buộc dùng HTTPS và hook token. |
 | `CCAM_HOOK_TOKEN` / `CCAM_HOOK_TOKEN_FILE` | chưa đặt | Thông tin xác thực client hook gửi dưới dạng `x-ccam-hook-token`. |
+| `DASHBOARD_AGENT_TOKEN` / `DASHBOARD_AGENT_TOKEN_FILE` | chưa đặt | Bật hub machine agent CCAM tại `<base>/agent-ws` (chỉ qua header Bearer). Khi chưa đặt, yêu cầu nâng cấp của agent nhận phản hồi 503. |
+| `DASHBOARD_AGENT_MAX_FILE_MB` | `512` | Kích thước phản chiếu tối đa theo MiB của một tệp trên máy. |
+| `DASHBOARD_AGENT_MAX_MACHINE_GB` | `50` | Hạn mức phản chiếu theo GiB cho mỗi máy. |
+| `DASHBOARD_AGENT_MAX_MACHINES` | `200` | Số máy đăng ký tối đa. |
+| `CCAM_STATE_DIR` | `~/.ccam/machines` | Nơi máy được giám sát lưu ID máy CCAM, bí mật và khóa agent. |
+| `CCAM_AGENT_TOKEN` / `CCAM_AGENT_TOKEN_FILE` | chưa đặt | Thông tin xác thực của `ccam-agent` (chính là `DASHBOARD_AGENT_TOKEN` của bảng điều khiển). |
+| `CCAM_AGENT_ALLOW_WRITE` / `CCAM_AGENT_ALLOW_RUN` | tắt | Cho phép `ccam-agent` nhận thao tác ghi Cấu hình Agent / lần khởi chạy Chạy Agent từ xa trên máy đó. |
+| `CCAM_AGENT_PROJECTS` | tất cả | Các thư mục làm việc dự án, phân cách bằng dấu phẩy, mà `ccam-agent` phản chiếu. |
 
 Để thử đường dẫn con trên máy cục bộ, thêm `DASHBOARD_BASE_URL=/dashboard` vào `.env` ở thư mục gốc kho mã, chạy `npm run dev`, rồi mở `http://localhost:5173/dashboard/`. Để phục vụ UI đã build trên máy cục bộ, thêm `NODE_ENV=production` vào `.env`, lần lượt chạy `npm run build` và `npm start`, rồi mở `http://localhost:4820/dashboard/`. Nếu máy chủ hiển thị cổng khác, hãy dùng cổng đó. Mọi reverse proxy phải chuyển tiếp nguyên vẹn tiền tố đường dẫn.
 
@@ -1577,6 +1587,21 @@ Bấm vào nhãn **Live** / **Disconnected** ở chân thanh bên để mở m�
 
 ---
 
+## Giám sát nhiều máy (CCAM Agent)
+
+Một bảng điều khiển có thể giám sát Claude Code trên nhiều máy — laptop, máy chủ và workspace code-server hoặc Dev Container — kể cả khi nó chạy trong container trên một host khác. Mỗi máy cần hai thứ: hook báo cáo sự kiện về bảng điều khiển qua HTTPS, và **CCAM machine agent**, giữ một WebSocket gửi đi tới `<dashboard>/agent-ws`. Không máy nào mở cổng nhận vào.
+
+Agent phản chiếu các tệp `projects/` của Claude Code trên máy (transcript của Agent chính và Subagent, `.meta.json`, journal quy trình) vào `<data dir>/machines/<machine id>/projects` bằng các lần ghi nối có kiểm tra offset, nên mọi tính năng dựa trên transcript đều hoạt động với phiên từ xa: Hội thoại, token và chi phí, model, tiêu đề, Subagent, tiến độ tác vụ, compaction, phát hiện lỗi API và ngắt bằng Esc, cùng Quy trình. Agent báo cáo những tiến trình `claude` nào đang chạy, dữ liệu này quyết định trạng thái hoạt động của phiên trên máy đó. Khi được yêu cầu, agent tải lên các phiên cũ hơn, cung cấp ảnh chụp màn hình mà một phiên tham chiếu, thực hiện thao tác Cấu hình Agent và khởi động `claude` cho trang Chạy Agent.
+
+1. **Bảng điều khiển:** đặt `DASHBOARD_TOKEN`, `DASHBOARD_HOOK_TOKEN` và `DASHBOARD_AGENT_TOKEN` (hoặc các biến thể `_FILE` của chúng), phục vụ qua HTTPS có hỗ trợ nâng cấp WebSocket trên `/ws` và `/agent-ws`, rồi thêm tên host của nó vào `DASHBOARD_ALLOWED_HOSTS`.
+2. **Hook trên mỗi máy:** `node scripts/install-hooks.js --claude --dashboard-url https://monitor.example.com --hook-token-file /path/to/hook-token`. Handler đặt tên cho máy bằng một ID và một bí mật lưu trong `~/.ccam/machines/` (ghi đè bằng `CCAM_STATE_DIR`) để bảng điều khiển liên kết mỗi phiên với bản phản chiếu của máy đó. Bảng điều khiển ghim bí mật ở lần kết nối đầu tiên, nên người giữ các token dùng chung không thể mạo danh máy khác.
+3. **Agent trên mỗi máy:** trong VS Code, đặt `claudeCodeAgentMonitor.serverUrl` rồi chạy **Claude Code: Set Machine Agent Token**; tiện ích chạy agent khi cửa sổ đó đang mở. Nếu không có VS Code, chạy `ccam-agent --server https://monitor.example.com --token-file /path/to/agent-token` (ví dụ dưới dạng service).
+
+**Cài đặt → Máy** liệt kê mọi máy kèm trạng thái agent, số tiến trình đang chạy và quyền hạn. Thao tác ghi Cấu hình Agent và khởi chạy Chạy Agent từ xa cần cả công tắc của máy trên bảng điều khiển lẫn sự cho phép riêng của agent (`agent.allowWrite` / `agent.allowRun` trong VS Code, `--allow-write` / `--allow-run` với `ccam-agent`). **Đồng bộ lịch sử** tải lên và nhập các phiên cũ hơn, **Thu hồi** ngắt kết nối một máy, và mẫu **Liên kết Mở trong trình soạn thảo** (ví dụ `vscode://vscode-remote/ssh-remote+host{path}`) mở thư mục của phiên từ xa. Các trang Cấu hình Agent và Chạy Agent có thêm bộ chọn máy.
+
+> [!NOTE]
+> Các phiên được sửa đổi trong hai ngày gần nhất được phản chiếu tự động (`agent.backfillDays` / `--backfill-days`); giới hạn bản phản chiếu vào các dự án đã chọn bằng `agent.projects` / `--project`, và các tệp lớn hơn `agent.maxFileMb` / `--max-file-mb` (mặc định 512 MB) bị bỏ qua. Mỗi thư mục Claude chỉ chạy một agent; các cửa sổ VS Code khác ở chế độ chờ. Các lần chạy từ xa chỉ chấp nhận các cờ của chính trang Chạy (không bao giờ `bypassPermissions`), Cấu hình Agent không bao giờ trả về `.credentials.json`, và máy đã bị thu hồi vẫn nằm trong danh sách cho đến khi được khôi phục.
+
 ## Tiện ích mở rộng VS Code
 
 **Claude Code Agent Monitor** có sẵn dưới dạng tiện ích mở rộng VS Code hạng nhất, cho phép bạn theo dõi Agent AI mà không rời trình soạn thảo.
@@ -1602,7 +1627,7 @@ Bấm vào nhãn **Live** / **Disconnected** ở chân thanh bên để mở m�
 
 #### Bảng điều khiển từ xa
 
-Đặt `claudeCodeAgentMonitor.serverUrl` trong phần cài đặt VS Code (ví dụ `https://agent-monitor.example.com`) rồi chạy **Claude Code: Set Dashboard Token**; token được lưu trong VS Code SecretStorage. Khi đó thanh bên, thanh trạng thái và tab bảng điều khiển sẽ dùng máy chủ đó thay cho các cổng cục bộ 5173 / 4820. Để trống cài đặt này để giữ hành vi cục bộ.
+Đặt `claudeCodeAgentMonitor.serverUrl` trong phần cài đặt VS Code (ví dụ `https://agent-monitor.example.com`) rồi chạy **Claude Code: Set Dashboard Token**; token được lưu trong VS Code SecretStorage. Khi đó thanh bên, thanh trạng thái và tab bảng điều khiển sẽ dùng máy chủ đó thay cho các cổng cục bộ 5173 / 4820. Để trống cài đặt này để giữ hành vi cục bộ. Với máy chủ từ xa, tiện ích còn chạy [CCAM machine agent](#giám-sát-nhiều-máy-ccam-agent) sau khi **Claude Code: Set Machine Agent Token** đã lưu `DASHBOARD_AGENT_TOKEN`; trạng thái của agent hiển thị trên thanh trạng thái.
 
 Để biết cấu hình chi tiết cho nhà phát triển, xem các thư mục [.vscode](./.vscode) và [vscode-extension](./vscode-extension).
 

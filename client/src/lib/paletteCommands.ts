@@ -60,6 +60,8 @@
  *   WebSocket messages.
  *
  * ## Local dependency edges
+ * - `./baseUrl` — repository-local contract consumed by this module; review its exports before
+ *   changing assumptions here.
  * - `./dataScope` — repository-local contract consumed by this module; review its exports before
  *   changing assumptions here.
  *
@@ -289,6 +291,7 @@ import {
   ClipboardCopy,
   Clock,
   Cloud,
+  Monitor,
   Columns3,
   Database,
   DollarSign,
@@ -582,6 +585,7 @@ export const SETTINGS_SECTION_COMMANDS: { id: string; labelKey: string; icon: Lu
   { id: "session-homes", labelKey: "settings:homes.title", icon: FolderOpen },
   { id: "import", labelKey: "settings:import.title", icon: History },
   { id: "remote-sources", labelKey: "settings:remoteSources.title", icon: Cloud },
+  { id: "machines", labelKey: "settings:machines.title", icon: Monitor },
   { id: "tabby", labelKey: "settings:tabby.title", icon: Cat },
   { id: "sound", labelKey: "settings:sound.title", icon: Volume2 },
   { id: "notifications", labelKey: "settings:notifications.title", icon: Bell },

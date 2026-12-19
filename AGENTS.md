@@ -18,6 +18,7 @@
 - `server/` for API/routes/data processing.
 - `client/` for React UI behavior.
 - `mcp/` for local MCP server tooling.
+- `agent/` for the CCAM machine agent (`ccam-agent`, also embedded in `vscode-extension/`); server side in `server/lib/agent-hub.js` and `server/routes/machines.js`.
 - `scripts/` for hook/install/import/cleanup utilities.
 - `cli/` for the `ccam` CLI (Commander.js; entry `bin/ccam.js`, reference `docs/CLI.md`).
 

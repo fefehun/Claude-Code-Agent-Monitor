@@ -247,16 +247,23 @@ async function lsofRecords(args, maxBuffer) {
   }
 }
 
-function probeLiveCwdsAsync(binary = "claude") {
-  return probeLiveCwdsAsyncImpl(binary);
+/**
+ * Async cwd census. `options.agentLocal` is used by the CCAM machine agent
+ * (agent/census.js), which runs on the same machine — or inside the same
+ * container — as the Claude Code processes it reports. For it the container
+ * guard and the dashboard's DASHBOARD_LIVENESS_PROBE switch do not apply: both
+ * exist because a dashboard process cannot see another host's processes.
+ */
+function probeLiveCwdsAsync(binary = "claude", options = {}) {
+  return probeLiveCwdsAsyncImpl(binary, options);
 }
 function probeLiveCodexRolloutsAsync() {
   return probeLiveCodexRolloutsAsyncImpl();
 }
-async function probeLiveCwdsAsyncImpl(binary = "claude") {
-  if (probeDisabledByEnv()) return UNAVAILABLE();
+async function probeLiveCwdsAsyncImpl(binary = "claude", options = {}) {
+  if (!options.agentLocal && probeDisabledByEnv()) return UNAVAILABLE();
   if (process.platform === "win32") return UNAVAILABLE();
-  if (isInsideContainer()) return UNAVAILABLE();
+  if (!options.agentLocal && isInsideContainer()) return UNAVAILABLE();
 
   let psOut;
   try {

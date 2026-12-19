@@ -1,0 +1,523 @@
+/**
+ * @file CCAM machine agent. Runs next to Claude Code on a monitored machine —
+ * embedded in the VS Code extension or standalone (`agent/cli.js`) — and
+ * keeps one outbound WebSocket to the dashboard's `<base>/agent-ws`
+ * (Bearer DASHBOARD_AGENT_TOKEN). Over it the agent mirrors the machine's
+ * Claude Code project files (agent/uploader.js), reports which `claude`
+ * processes are alive, and answers dashboard requests (agent/handlers.js).
+ * Reconnects with backoff; a machine-level lock keeps one agent per Claude
+ * home even when several VS Code windows embed it.
+ * @author Son Nguyen <hoangson091104@gmail.com>
+ */
+
+const { EventEmitter } = require("node:events");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const WebSocket = require("ws");
+const { agentLockFile, getMachineIdentity } = require("../scripts/lib/machine-identity");
+const { Uploader } = require("./uploader");
+const { createHandlers, createStreamHandlers } = require("./handlers");
+
+const LOOPBACK = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
+const PUMP_INTERVAL_MS = 1500;
+const DISCOVER_EVERY_TICKS = 20;
+const CENSUS_INTERVAL_MS = 15_000;
+const ACK_TIMEOUT_MS = 60_000;
+const LOCK_STALE_MS = 30_000;
+
+function agentVersion() {
+  try {
+    return require("../package.json").version;
+  } catch {
+    return "0.0.0";
+  }
+}
+
+/** Normalize the dashboard URL to the agent socket URL; HTTPS required off-host. */
+function agentSocketUrl(serverUrl) {
+  const url = new URL(String(serverUrl || "").trim());
+  if (url.protocol !== "http:" && url.protocol !== "https:") {
+    throw new Error("dashboard URL must use http or https");
+  }
+  if (url.protocol === "http:" && !LOOPBACK.has(url.hostname)) {
+    throw new Error("a remote dashboard URL must use HTTPS");
+  }
+  url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+  url.pathname = `${url.pathname.replace(/\/+$/, "")}/agent-ws`;
+  url.search = "";
+  url.hash = "";
+  return url.toString();
+}
+
+/**
+ * One agent per Claude home: a lock file holding the owner's pid and a
+ * heartbeat. A lock whose heartbeat is older than LOCK_STALE_MS, or whose pid
+ * is gone, is taken over.
+ */
+class MachineLock {
+  constructor(claudeHome) {
+    // Per-host state dir (not inside a possibly synced Claude home).
+    this.file = agentLockFile(claudeHome);
+    this.held = false;
+  }
+
+  _read() {
+    try {
+      return JSON.parse(fs.readFileSync(this.file, "utf8"));
+    } catch {
+      return null;
+    }
+  }
+
+  _alive(pid) {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch (err) {
+      return err.code === "EPERM";
+    }
+  }
+
+  tryAcquire() {
+    const current = this._read();
+    const now = Date.now();
+    if (
+      current &&
+      current.pid !== process.pid &&
+      now - (current.at || 0) < LOCK_STALE_MS &&
+      this._alive(current.pid)
+    ) {
+      this.held = false;
+      return false;
+    }
+    try {
+      fs.mkdirSync(path.dirname(this.file), { recursive: true });
+      fs.writeFileSync(this.file, JSON.stringify({ pid: process.pid, at: now }));
+      this.held = true;
+    } catch {
+      // Unwritable home: run without coordination rather than not at all.
+      this.held = true;
+    }
+    return this.held;
+  }
+
+  release() {
+    if (!this.held) return;
+    const current = this._read();
+    if (current && current.pid === process.pid) {
+      try {
+        fs.unlinkSync(this.file);
+      } catch {
+        /* ignore */
+      }
+    }
+    this.held = false;
+  }
+}
+
+class CcamAgent extends EventEmitter {
+  /**
+   * @param {object} opts
+   * @param {string} opts.serverUrl Dashboard URL (https://…).
+   * @param {string} opts.token DASHBOARD_AGENT_TOKEN.
+   * @param {string} [opts.claudeHome]
+   * @param {boolean} [opts.allowWrite] Allow Agent Config writes.
+   * @param {boolean} [opts.allowRun] Allow running `claude` for the Run page.
+   * @param {number} [opts.backfillDays] Auto-upload window for older files.
+   * @param {string[]} [opts.projects] Only mirror these projects (cwd paths or
+   *   encoded folder names); empty = all projects of this Claude home.
+   * @param {number} [opts.maxFileMb] Skip transcripts larger than this (default 512).
+   * @param {(line: string) => void} [opts.log]
+   * @param {string} [opts.version]
+   * @param {boolean} [opts.exportClaudeHome] Set process CLAUDE_HOME to
+   *   `claudeHome` (default true; tests that host the dashboard in the same
+   *   process turn it off).
+   */
+  constructor(opts = {}) {
+    super();
+    this.serverUrl = opts.serverUrl;
+    this.token = opts.token;
+    this.identity = getMachineIdentity(opts.claudeHome);
+    this.capabilities = { write: !!opts.allowWrite, run: !!opts.allowRun, census: true };
+    this.log = typeof opts.log === "function" ? opts.log : () => {};
+    this.version = opts.version || agentVersion();
+    this.state = "stopped";
+    this.lastError = null;
+    this.ws = null;
+    this.seq = 0;
+    this.acks = new Map();
+    this.streams = new Map();
+    this.timers = [];
+    this.backoffMs = 1000;
+    this.stopped = true;
+    this.lock = new MachineLock(this.identity.claudeHome);
+    // Agent Config operations read CLAUDE_HOME through claude-home.js.
+    if (opts.claudeHome && opts.exportClaudeHome !== false) {
+      process.env.CLAUDE_HOME = this.identity.claudeHome;
+    }
+    this.uploader = new Uploader({
+      projectsDir: this.identity.projectsDir,
+      sendFile: (msg) => this._sendFile(msg),
+      backfillMs: (Number.isFinite(opts.backfillDays) ? opts.backfillDays : 2) * 86400_000,
+      log: this.log,
+      projects: opts.projects,
+      maxFileMb: opts.maxFileMb,
+    });
+    this.handlers = createHandlers({
+      projectsDir: this.identity.projectsDir,
+      uploader: this.uploader,
+      drain: () => this._drain(),
+      capabilities: this.capabilities,
+    });
+    this.streamHandlers = createStreamHandlers({ capabilities: this.capabilities });
+    this._pumping = false;
+    this._tick = 0;
+  }
+
+  status() {
+    return {
+      state: this.state,
+      lastError: this.lastError,
+      machineId: this.identity.id,
+      hostname: this.identity.hostname,
+      claudeHome: this.identity.claudeHome,
+      capabilities: { ...this.capabilities },
+      uploadedBytes: this.uploader.uploadedBytes,
+      trackedFiles: this.uploader.files.size,
+    };
+  }
+
+  _setState(state, error = null) {
+    this.state = state;
+    if (error !== undefined) this.lastError = error;
+    this.emit("status", this.status());
+  }
+
+  start() {
+    if (!this.stopped) return;
+    this.stopped = false;
+    try {
+      agentSocketUrl(this.serverUrl);
+    } catch (err) {
+      this._setState("error", err.message);
+      return;
+    }
+    if (!this.token) {
+      this._setState("error", "agent token is not set");
+      return;
+    }
+    this._connectWhenLocked();
+  }
+
+  _connectWhenLocked() {
+    if (this.stopped) return;
+    if (!this.lock.tryAcquire()) {
+      this._setState("standby", "another CCAM agent is running for this Claude home");
+      this._later(() => this._connectWhenLocked(), 10_000);
+      return;
+    }
+    this._connect();
+  }
+
+  _later(fn, ms) {
+    const t = setTimeout(fn, ms);
+    t.unref?.();
+    this.timers.push(t);
+    return t;
+  }
+
+  _connect() {
+    if (this.stopped) return;
+    this._setState("connecting", null);
+    let ws;
+    try {
+      ws = new WebSocket(agentSocketUrl(this.serverUrl), {
+        headers: { Authorization: `Bearer ${this.token}` },
+        handshakeTimeout: 15_000,
+        maxPayload: 64 * 1024 * 1024,
+      });
+    } catch (err) {
+      this._scheduleReconnect(err.message);
+      return;
+    }
+    this.ws = ws;
+    ws.on("unexpected-response", (_req, res) => {
+      const code = res.statusCode;
+      const reason =
+        code === 401
+          ? "the dashboard rejected the agent token"
+          : code === 503
+            ? "the dashboard has no DASHBOARD_AGENT_TOKEN configured"
+            : `HTTP ${code}`;
+      this._setState(code === 401 ? "unauthorized" : "error", reason);
+      try {
+        ws.terminate();
+      } catch {
+        /* ignore */
+      }
+    });
+    ws.on("open", () => {
+      this.backoffMs = 1000;
+      this.uploader.resetOffsets();
+      this._send({
+        type: "hello",
+        agent_version: this.version,
+        machine: {
+          id: this.identity.id,
+          hostname: this.identity.hostname,
+          platform: this.identity.platform,
+          claude_home: this.identity.claudeHome,
+          projects_dir: this.identity.projectsDir,
+          home: os.homedir(),
+          // Pinned by the dashboard on first contact; proves this is the
+          // same machine on every later connection.
+          ...(this.identity.secret ? { secret: this.identity.secret } : {}),
+        },
+        capabilities: this.capabilities,
+      });
+    });
+    ws.on("message", (raw) => this._onMessage(raw));
+    ws.on("close", (code, reasonBuf) => {
+      const reason = reasonBuf ? reasonBuf.toString() : "";
+      this.ws = null;
+      for (const [, entry] of this.acks) entry.resolve(null);
+      this.acks.clear();
+      for (const [, handle] of this.streams) handle?.close?.();
+      this.streams.clear();
+      this._stopLoops();
+      if (this.stopped) return;
+      if (code === 4003 || code === 4006 || code === 4008) {
+        const reason =
+          code === 4003
+            ? "this machine was revoked on the dashboard"
+            : code === 4006
+              ? "the dashboard knows this machine id with a different credential"
+              : "the dashboard's machine registry is full";
+        this._setState(code === 4003 ? "revoked" : "error", reason);
+        this._later(() => this._connect(), 5 * 60_000);
+        return;
+      }
+      if (this.state === "unauthorized") {
+        this._later(() => this._connect(), 60_000);
+        return;
+      }
+      this._scheduleReconnect(
+        this.state === "error" && this.lastError
+          ? this.lastError
+          : reason || `connection closed (${code})`
+      );
+    });
+    ws.on("error", (err) => {
+      this.lastError = err.message;
+    });
+  }
+
+  _scheduleReconnect(reason) {
+    if (this.stopped) return;
+    this._setState("offline", reason);
+    const delay = this.backoffMs;
+    this.backoffMs = Math.min(this.backoffMs * 2, 30_000);
+    this._later(() => this._connect(), delay);
+  }
+
+  _send(msg) {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return false;
+    try {
+      this.ws.send(JSON.stringify(msg));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  _sendFile(msg) {
+    const seq = ++this.seq;
+    return new Promise((resolve) => {
+      if (!this._send({ ...msg, seq })) return resolve(null);
+      const timer = setTimeout(() => {
+        this.acks.delete(seq);
+        resolve(null);
+      }, ACK_TIMEOUT_MS);
+      timer.unref?.();
+      this.acks.set(seq, {
+        resolve: (ack) => {
+          clearTimeout(timer);
+          resolve(ack);
+        },
+      });
+    });
+  }
+
+  async _onMessage(raw) {
+    let msg;
+    try {
+      msg = JSON.parse(raw.toString("utf8"));
+    } catch {
+      return;
+    }
+    if (!msg || typeof msg.type !== "string") return;
+    switch (msg.type) {
+      case "hello.ack":
+        this._setState("online", null);
+        this._startLoops();
+        break;
+      case "file.ack": {
+        const entry = this.acks.get(msg.seq);
+        if (entry) {
+          this.acks.delete(msg.seq);
+          entry.resolve(msg);
+        }
+        break;
+      }
+      case "rpc":
+        await this._onRpc(msg);
+        break;
+      case "stream.open":
+        this._onStreamOpen(msg);
+        break;
+      case "stream.input":
+        this.streams.get(msg.id)?.input?.(msg.event, msg.data);
+        break;
+      case "stream.close": {
+        const handle = this.streams.get(msg.id);
+        this.streams.delete(msg.id);
+        handle?.close?.();
+        break;
+      }
+      default:
+        break;
+    }
+  }
+
+  async _onRpc(msg) {
+    const handler = Object.prototype.hasOwnProperty.call(this.handlers, msg.method)
+      ? this.handlers[msg.method]
+      : null;
+    if (!handler) {
+      this._send({
+        type: "rpc.result",
+        id: msg.id,
+        ok: false,
+        error: { code: "EBADMETHOD", message: `unknown method ${msg.method}`, status: 400 },
+      });
+      return;
+    }
+    try {
+      const result = await handler(msg.params || {});
+      this._send({ type: "rpc.result", id: msg.id, ok: true, result });
+    } catch (err) {
+      this._send({
+        type: "rpc.result",
+        id: msg.id,
+        ok: false,
+        error: { code: err.code || "EAGENT", message: err.message, status: err.status || 400 },
+      });
+    }
+  }
+
+  _onStreamOpen(msg) {
+    const factory = Object.prototype.hasOwnProperty.call(this.streamHandlers, msg.method)
+      ? this.streamHandlers[msg.method]
+      : null;
+    const emit = (event, data) => {
+      this._send({ type: "stream", id: msg.id, event, data });
+      if (event === "end") this.streams.delete(msg.id);
+    };
+    if (!factory) {
+      emit("error", { message: `unknown stream ${msg.method}` });
+      emit("end", null);
+      return;
+    }
+    const handle = factory(msg.params || {}, emit);
+    if (handle) this.streams.set(msg.id, handle);
+  }
+
+  async _drain() {
+    for (let i = 0; i < 100_000; i++) {
+      if (!this.ws) throw Object.assign(new Error("disconnected"), { code: "ENOAGENT" });
+      const { remaining } = await this._pumpOnce(16 * 1024 * 1024);
+      if (remaining === 0) return;
+    }
+  }
+
+  async _pumpOnce(budget) {
+    while (this._pumping) await new Promise((r) => setTimeout(r, 50));
+    this._pumping = true;
+    try {
+      return await this.uploader.pump(budget);
+    } finally {
+      this._pumping = false;
+    }
+  }
+
+  _startLoops() {
+    this._stopLoops();
+    this.uploader.discover();
+    const pump = setInterval(async () => {
+      if (!this.ws) return;
+      this._tick++;
+      if (this._tick % DISCOVER_EVERY_TICKS === 1) this.uploader.discover();
+      try {
+        this.lock.tryAcquire();
+        await this._pumpOnce();
+      } catch (err) {
+        this.lastError = err.message;
+      }
+    }, PUMP_INTERVAL_MS);
+    pump.unref?.();
+    const census = setInterval(() => this._census(), CENSUS_INTERVAL_MS);
+    census.unref?.();
+    this.loops = [pump, census];
+    this._census();
+  }
+
+  _stopLoops() {
+    for (const t of this.loops || []) clearInterval(t);
+    this.loops = [];
+  }
+
+  async _census() {
+    try {
+      const liveness = require("../server/lib/session-liveness");
+      const probe = await liveness.probeLiveCwdsAsync("claude", { agentLocal: true });
+      this._send({
+        type: "census",
+        available: !!probe.available,
+        cwds: [...probe.cwds],
+        count: probe.cwds.size,
+      });
+    } catch (err) {
+      this._send({ type: "census", available: false, cwds: [], count: 0 });
+      this.lastError = err.message;
+    }
+  }
+
+  stop() {
+    this.stopped = true;
+    this._stopLoops();
+    for (const t of this.timers) clearTimeout(t);
+    this.timers = [];
+    for (const [, handle] of this.streams) handle?.close?.();
+    this.streams.clear();
+    if (this.ws) {
+      try {
+        this.ws.close(1000, "agent stopped");
+      } catch {
+        /* ignore */
+      }
+    }
+    this.ws = null;
+    this.lock.release();
+    this._setState("stopped", null);
+  }
+}
+
+/** Convenience: construct and start an agent. */
+function startAgent(opts) {
+  const agent = new CcamAgent(opts);
+  agent.start();
+  return agent;
+}
+
+module.exports = { CcamAgent, MachineLock, agentSocketUrl, startAgent };

@@ -41,6 +41,8 @@
  * ## Local dependency edges
  * - `../components/CodexConfigExplorer` — repository-local contract consumed by this module; review
  *   its exports before changing assumptions here.
+ * - `../components/MachineSelect` — repository-local contract consumed by this module; review its
+ *   exports before changing assumptions here.
  * - `../components/PaletteActionProvider` — repository-local contract consumed by this module;
  *   review its exports before changing assumptions here.
  * - `../components/PaletteHint` — repository-local contract consumed by this module; review its
@@ -50,6 +52,8 @@
  * - `../lib/api` — repository-local contract consumed by this module; review its exports before
  *   changing assumptions here.
  * - `../lib/eventBus` — repository-local contract consumed by this module; review its exports
+ *   before changing assumptions here.
+ * - `../lib/machineScope` — repository-local contract consumed by this module; review its exports
  *   before changing assumptions here.
  *
  * ## Package dependency edges
@@ -391,6 +395,8 @@ import {
   ChevronDown,
 } from "lucide-react";
 import { api } from "../lib/api";
+import { getMachineScope, setMachineScope } from "../lib/machineScope";
+import { MachineSelect } from "../components/MachineSelect";
 import { CodexConfigExplorer } from "../components/CodexConfigExplorer";
 import { useUrlTab } from "../hooks/usePageShortcuts";
 import { usePaletteAction } from "../components/PaletteActionProvider";
@@ -622,6 +628,9 @@ export function CcConfig() {
   // URL-backed so the palette can open any Agent Config tab directly.
   const [tab, setTab] = useUrlTab(TAB_KEYS, "overview");
   const [scope, setScope] = useState<CcScope>("all");
+  // Machine whose ~/.claude is explored (null = the dashboard host). Requests
+  // carry it as ?machine= and run on that machine through its CCAM agent.
+  const [machine, setMachine] = useState<string | null>(() => getMachineScope("ccConfig"));
   const [data, setData] = useState<PageState>(EMPTY_STATE);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -650,6 +659,7 @@ export function CcConfig() {
    * recording when it finished.
    */
   const fetchAll = useCallback(async () => {
+    setMachineScope("ccConfig", machine);
     setLoading(true);
     setError(null);
     try {
@@ -707,7 +717,7 @@ export function CcConfig() {
     } finally {
       setLoading(false);
     }
-  }, [scope]);
+  }, [scope, machine]);
 
   useEffect(() => {
     void fetchAll();
@@ -918,6 +928,7 @@ export function CcConfig() {
         <CodexConfigExplorer />
       ) : (
         <>
+          <MachineSelect value={machine} onChange={setMachine} />
           {error && (
             <div className="rounded-lg border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm text-red-200 flex items-center gap-2">
               <AlertCircle className="w-4 h-4 flex-shrink-0" />

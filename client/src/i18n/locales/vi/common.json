@@ -196,5 +196,11 @@
     "placeholder": "Dán token",
     "storageNote": "Token chỉ được lưu trong trình duyệt này. Trang sẽ tải lại sau khi lưu.",
     "save": "Lưu và tải lại"
+  },
+  "machineSelect": {
+    "label": "Máy",
+    "host": "Máy chủ bảng điều khiển",
+    "online": "agent trực tuyến",
+    "offline": "agent ngoại tuyến"
   }
 }

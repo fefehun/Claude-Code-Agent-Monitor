@@ -135,6 +135,8 @@
  *   changing assumptions here.
  * - `./dataScope` — repository-local contract consumed by this module; review its exports before
  *   changing assumptions here.
+ * - `./machineScope` — repository-local contract consumed by this module; review its exports before
+ *   changing assumptions here.
  * - `./types` — repository-local contract consumed by this module; review its exports before
  *   changing assumptions here.
  *
@@ -231,9 +233,15 @@
  *   changing its name, shape, or timing.
  * - `EffortLevel` (type) — exported contract; search downstream imports and tests before changing
  *   its name, shape, or timing.
+ * - `getMachineScope` (re-export) — exported contract; search downstream imports and tests before
+ *   changing its name, shape, or timing.
  * - `ImportBackupResult` (interface) — exported contract; search downstream imports and tests
  *   before changing its name, shape, or timing.
  * - `ImportResult` (interface) — exported contract; search downstream imports and tests before
+ *   changing its name, shape, or timing.
+ * - `Machine` (re-export) — exported contract; search downstream imports and tests before changing
+ *   its name, shape, or timing.
+ * - `MachinePatch` (re-export) — exported contract; search downstream imports and tests before
  *   changing its name, shape, or timing.
  * - `ModelChoice` (interface) — exported contract; search downstream imports and tests before
  *   changing its name, shape, or timing.
@@ -270,6 +278,8 @@
  * - `RunStatus` (type) — exported contract; search downstream imports and tests before changing its
  *   name, shape, or timing.
  * - `setDashboardToken` (function) — exported contract; search downstream imports and tests before
+ *   changing its name, shape, or timing.
+ * - `setMachineScope` (re-export) — exported contract; search downstream imports and tests before
  *   changing its name, shape, or timing.
  * - `SnapshotPruneCandidate` (interface) — exported contract; search downstream imports and tests
  *   before changing its name, shape, or timing.
@@ -420,6 +430,8 @@
  * - `RunStartArgs` (interface) — top-level declaration that helps orient code review and focused
  *   test selection.
  * - `RunStatus` (type) — top-level declaration that helps orient code review and focused test
+ *   selection.
+ * - `scopedPath` (function) — top-level declaration that helps orient code review and focused test
  *   selection.
  * - `setDashboardToken` (function) — top-level declaration that helps orient code review and
  *   focused test selection.
@@ -841,10 +853,14 @@ import type {
   WorkflowRun,
   WorkflowRunsResponse,
   WorkflowRunDetail,
+  Machine,
+  MachinePatch,
 } from "./types";
+export type { Machine, MachinePatch } from "./types";
 
 import { activeProvidersParam, activeSourcesParam } from "./dataScope";
 import { withDashboardBase } from "./baseUrl";
+import { getMachineScope } from "./machineScope";
 
 /**
  * Root path every endpoint path is appended to. Kept relative (no host) so the same client bundle
@@ -852,6 +868,20 @@ import { withDashboardBase } from "./baseUrl";
  * both the built UI and `/api`.
  */
 const BASE = withDashboardBase("/api");
+
+export { getMachineScope, setMachineScope } from "./machineScope";
+
+/** Append `machine=` to Agent Config and Run discovery paths when a machine is selected. */
+function scopedPath(path: string): string {
+  const area = path.startsWith("/cc-config/")
+    ? "ccConfig"
+    : /^\/run\/(cwds|files|binary)(\?|$)/.test(path)
+      ? "run"
+      : null;
+  const machineId = area ? getMachineScope(area) : null;
+  if (!machineId) return path;
+  return `${path}${path.includes("?") ? "&" : "?"}machine=${encodeURIComponent(machineId)}`;
+}
 
 /** Build a same-origin API URL for the few request paths outside this module. */
 export function dashboardApiUrl(path: string): string {
@@ -1021,7 +1051,7 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
     ...(token ? { "x-dashboard-token": token } : {}),
     ...((options?.headers as Record<string, string>) || {}),
   };
-  const res = await fetch(`${BASE}${path}`, { ...options, headers });
+  const res = await fetch(`${BASE}${scopedPath(path)}`, { ...options, headers });
   if (!res.ok) {
     // Try to recover a structured error message from the JSON body; if the body
     // isn't JSON (or json() throws), fall back to an empty object so the `?.`
@@ -1524,10 +1554,14 @@ export const api = {
               installed: boolean;
               has_dashboard_hooks?: boolean;
               has_existing_hooks?: boolean;
+              /** Machines that delivered hooks remotely in the last 7 days. */
+              remote_machines?: number;
               path: string;
               hooks: Record<string, boolean>;
             }
           >;
+          /** Remote hook clients seen in the last 7 days. */
+          remote?: { machines: number; last_hook_at: string | null };
         };
         server: {
           version: string;
@@ -2325,7 +2359,14 @@ export const api = {
      * @returns {@link RunHandle} — the freshly created run's handle.
      */
     start: (args: RunStartArgs) =>
-      request<RunHandle>("/run", { method: "POST", body: JSON.stringify(args) }),
+      request<RunHandle>("/run", {
+        method: "POST",
+        body: JSON.stringify(
+          args.machine === undefined && getMachineScope("run")
+            ? { ...args, machine: getMachineScope("run") }
+            : args
+        ),
+      }),
     /**
      * GET /api/run/:id - one run's current handle; pass `envelopes: true` to
      * also include its buffered stream-json envelopes (for a page refresh
@@ -2686,6 +2727,29 @@ export const api = {
         synced: number;
         results: Array<{ id: string; ok: boolean; error?: string }>;
       }>("/remote-sources/sync-all", { method: "POST" }),
+  },
+
+  // ───────────────────────── Machines (CCAM agents) ─────────────────────────
+  /** Machines whose CCAM agent or remote hooks report to this dashboard.
+   *  Maps to `server/routes/machines.js`. */
+  machines: {
+    /** GET /api/machines - every known machine with its live agent state. */
+    list: () => request<{ machines: Machine[] }>("/machines"),
+    /** PATCH /api/machines/:id - change label, permissions, editor link, or revoke. */
+    update: (id: string, patch: MachinePatch) =>
+      request<{ machine: Machine }>(`/machines/${encodeURIComponent(id)}`, {
+        method: "PATCH",
+        body: JSON.stringify(patch),
+      }),
+    /** DELETE /api/machines/:id - forget a machine (its sessions are kept). */
+    remove: (id: string) =>
+      request<{ ok: boolean }>(`/machines/${encodeURIComponent(id)}`, { method: "DELETE" }),
+    /** POST /api/machines/:id/sync - upload and import the machine's older history. */
+    sync: (id: string, days?: number) =>
+      request<{ ok: boolean; state: string }>(`/machines/${encodeURIComponent(id)}/sync`, {
+        method: "POST",
+        body: JSON.stringify(days ? { days } : {}),
+      }),
   },
 };
 
@@ -3535,6 +3599,8 @@ export interface RunStartArgs {
   mode: RunMode;
   /** CLI to launch. Defaults to `claude` when omitted. */
   provider?: RunProvider;
+  /** Run on this machine through its CCAM agent instead of the dashboard host. */
+  machine?: string | null;
   /** Working directory to launch in; server default applies if omitted. */
   cwd?: string;
   /** `--model` value; omitted inherits the CLI's own default (settings.json). */
@@ -3557,6 +3623,8 @@ export interface RunStartArgs {
 export interface RunHandle {
   /** Server-assigned run id used by every `/api/run/:id` route and in run WebSocket messages. */
   id: string;
+  /** Machine the run executes on through its CCAM agent; null for the dashboard host. */
+  machineId?: string | null;
   /** CLI the run launched. */
   provider: RunProvider;
   /** OS process id; null before the process has actually spawned. */

@@ -17,6 +17,7 @@ const http = require("http");
 
 const STAMP = `hook-title-${Date.now()}-${process.pid}`;
 const TMP = path.join(os.tmpdir(), STAMP);
+process.env.CCAM_STATE_DIR = path.join(TMP, "ccam-state");
 process.env.DASHBOARD_DB_PATH = path.join(TMP, "dashboard.db");
 process.env.CLAUDE_HOME = path.join(TMP, "home");
 process.env.DASHBOARD_DATA_DIR = path.join(TMP, "data");
