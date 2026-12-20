@@ -202,5 +202,12 @@
     "host": "仪表盘主机",
     "online": "agent 在线",
     "offline": "agent 离线"
+  },
+  "machineScope": {
+    "label": "机器",
+    "all": "所有机器",
+    "host": "仪表板主机",
+    "custom": "自定义选择(设置)",
+    "badgeTitle": "机器:{{name}}"
   }
 }

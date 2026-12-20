@@ -2132,6 +2132,26 @@ npm run mcp:start:repl         # interactive CLI with tab completion</code></pre
                   <td>Maximum stored size in MiB for each file accepted by <code>ingest-transcript</code>; each request chunk is capped separately at 4 MiB</td>
                 </tr>
                 <tr>
+                  <td><code>DASHBOARD_AGENT_TOKEN</code> / <code>_FILE</code></td>
+                  <td><code>(unset)</code></td>
+                  <td>Token CCAM machine agents present on <code>/agent-ws</code>; unset, agent connections are refused with 503. Each machine's own secret is pinned on its first connection</td>
+                </tr>
+                <tr>
+                  <td><code>DASHBOARD_MIN_FREE_DISK_GB</code></td>
+                  <td><code>20</code></td>
+                  <td>Free disk the dashboard always keeps: below it, closed and idle running sessions are archived early and, as a last resort, machine uploads pause until space returns (machines keep their data)</td>
+                </tr>
+                <tr>
+                  <td><code>DASHBOARD_MIRROR_CHECKPOINT_MINUTES</code> / <code>DASHBOARD_MIRROR_ACTIVE_IDLE_HOURS</code></td>
+                  <td><code>60</code> / <code>6</code></td>
+                  <td>Running sessions: minutes between Google Drive checkpoints of their new bytes, and hours without writing before one is archived and its mirror freed (<code>0</code> = off / never)</td>
+                </tr>
+                <tr>
+                  <td><code>DASHBOARD_GDRIVE_RC_URL</code></td>
+                  <td><code>(unset)</code></td>
+                  <td>rclone remote-control URL of the Google Drive sidecar. Set, archives, database backups and deploy backups go to Drive and are verified by size and MD5 before any local copy is deleted</td>
+                </tr>
+                <tr>
                   <td><code>DASHBOARD_ENV_PATH</code></td>
                   <td>repository <code>.env</code></td>
                   <td>Writable dotenv path used when Settings persists Claude or Codex home overrides</td>
@@ -5053,7 +5073,7 @@ ccam-export all --output backup.json</code></pre>
                         </p>
                     </div>
                     <!-- Component 5 -->
-                    <div class="t-step" style="margin-bottom: 0; position: relative;">
+                    <div class="t-step" style="margin-bottom: 32px; position: relative;">
                         <div style="position: absolute; left: -31px; top: 4px; width: 13px; height: 13px; background: var(--bg-card); border: 2px solid var(--accent); border-radius: 50%;"></div>
                         <div class="t-label" style="font-weight: 600; color: #fff; font-size: 16px; margin-bottom: 8px;">Remote Dashboard &amp; Machine Agent</div>
                         <p style="font-size: 14px; color: var(--text-muted); margin: 0; line-height: 1.6;">
@@ -5061,6 +5081,14 @@ ccam-export all --output backup.json</code></pre>
                             CCAM machine agent: one outbound WebSocket to <code>/agent-ws</code> that mirrors this machine's Claude Code
                             transcripts to the dashboard and answers its requests, so Conversation, cost, subagents, and live status work
                             even when the dashboard runs on another host.
+                        </p>
+                    </div>
+                    <!-- Component 6 -->
+                    <div class="t-step" style="margin-bottom: 0; position: relative;">
+                        <div style="position: absolute; left: -31px; top: 4px; width: 13px; height: 13px; background: var(--bg-card); border: 2px solid var(--accent); border-radius: 50%;"></div>
+                        <div class="t-label" style="font-weight: 600; color: #fff; font-size: 16px; margin-bottom: 8px;">Machine Filter</div>
+                        <p style="font-size: 14px; color: var(--text-muted); margin: 0; line-height: 1.6;">
+                            Every machine's sessions carry a chip with the machine's name, and a <b>Machine</b> picker in the dashboard sidebar and in this Control Center narrows stats and sessions to one machine, the dashboard host, or all machines (<code>?sources=machine:&lt;id&gt;</code>).
                         </p>
                     </div>
                 </div>
@@ -7345,7 +7373,7 @@ npm run install-hooks</code></pre>
     <!-- Body-content translations — must load before script.js so the
          i18n engine sees window.__WIKI_CONTENT_I18N. Both are deferred, so they
          run in document order. -->
-    <script src="i18n-content.js?v=130" defer></script>
+    <script src="i18n-content.js?v=131" defer></script>
     <script src="script.js?v=59" defer></script>
     <script>
       (function () {

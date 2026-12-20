@@ -7,7 +7,7 @@
 
 const { Router } = require("express");
 const { stmts, db, readCostQuery, GPT_FAST_LONG_FIELDS } = require("../db");
-const { parseSources, sourceColumnClause } = require("../lib/source-filter");
+const { parseSources, sessionMatchesSources, sourceColumnClause } = require("../lib/source-filter");
 const { parseProviders, providerColumnClause } = require("../lib/provider-filter");
 const { resolveCursorSessionId } = require("../lib/cursor-session-identity");
 const {
@@ -762,7 +762,9 @@ router.get("/cost/:sessionId", (req, res) => {
   const sessionId = resolveCursorSessionId(db, req.params.sessionId);
 
   const session = db
-    .prepare("SELECT provider, source, DATE(started_at, ?) as date FROM sessions WHERE id = ?")
+    .prepare(
+      "SELECT provider, source, machine_id, DATE(started_at, ?) as date FROM sessions WHERE id = ?"
+    )
     .get(tzModifier, sessionId);
   if (!session) {
     return res.status(404).json({ error: { code: "NOT_FOUND", message: "Session not found" } });
@@ -771,7 +773,7 @@ router.get("/cost/:sessionId", (req, res) => {
   const sources = parseSources(req);
   if (
     (providers && !providers.includes(session.provider || "claude")) ||
-    (sources && !sources.includes(session.source || "local"))
+    !sessionMatchesSources(session, sources)
   ) {
     return res.status(404).json({ error: { code: "NOT_FOUND", message: "Session not found" } });
   }

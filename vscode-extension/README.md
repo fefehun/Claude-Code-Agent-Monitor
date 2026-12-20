@@ -111,6 +111,11 @@ standby and take over when it closes. The status bar shows the agent state;
 install result. Without VS Code (servers, tmux, CI) run the same agent as
 `ccam-agent` from a repository checkout: `ccam-agent --server <url> --token-file <file>`.
 
+When the dashboard has machines, the **Monitor Control Center** shows a
+**Machine** picker (All machines, Dashboard host, or one machine; remembered
+per VS Code profile) that scopes its stats and recent sessions, and each recent
+session shows the machine it ran on.
+
 ## 📦 Publishing & Development
 
 To generate a `.vsix` file for manual installation or marketplace upload:

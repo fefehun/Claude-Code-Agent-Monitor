@@ -194,6 +194,8 @@ client/
 │   │   ├── EventDetail.tsx  # Inline hook payload viewer (used by ActivityFeed + SessionDetail)
 │   │   ├── EmptyState.tsx
 │   │   ├── Sidebar.tsx
+│   │   ├── MachineScopeSelect.tsx  # Sidebar Machine picker (data scope: all / host / one machine)
+│   │   ├── MachineBadge.tsx  # Machine-name chip on session cards, rows, and headers
 │   │   ├── Layout.tsx
 │   │   ├── CommandPalette.tsx # Cmd/Ctrl+K launcher over the whole dashboard
 │   │   ├── PaletteActionProvider.tsx # Registry of the actions the mounted page offers the palette
@@ -222,7 +224,9 @@ client/
 │   │   ├── __tests__/      # Utility tests
 │   │   ├── api.ts          # REST API client
 │   │   ├── eventBus.ts     # WebSocket pub/sub + connection state
-│   │   ├── dataScope.ts    # Global data-scope store (app-wide ?sources= selection)
+│   │   ├── dataScope.ts    # Global data-scope store (app-wide ?sources= selection: source ids, local, machine:<id>)
+│   │   ├── machines.ts     # Shared CCAM machine list (live via machine_updated / machine_removed)
+│   │   ├── machineNames.ts # Machine display names and machine:<id> scope tokens
 │   │   ├── format.ts       # Formatters (formatTime, timeAgo, fmtCost)
 │   │   ├── sound.ts        # Web Audio cue synthesis + sound preferences
 │   │   └── types.ts        # TypeScript type definitions

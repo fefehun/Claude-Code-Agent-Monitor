@@ -19,7 +19,14 @@ const { basePath } = require("./base-url");
 const { configuredServerUrl, getJson, isReachable, resolveTarget } = require("./connection");
 
 const POLL_INTERVAL_MS = 5000;
+const MACHINE_FILTER_KEY = "ccam.machineFilter";
 const SPARK_HISTORY = 20;
+
+/** Display name of a machine id: label, hostname (device name), or short id. */
+function machineLabel(machines, id) {
+  const m = machines.find((x) => x.id === id);
+  return (m && (m.label || m.hostname)) || String(id).slice(0, 8);
+}
 
 class DashboardWebviewProvider {
   constructor(context, output) {
@@ -36,6 +43,27 @@ class DashboardWebviewProvider {
     };
     this._pollHandle = null;
     this._fetching = null;
+    // Machine filter: "" = all machines, "local" = the dashboard host,
+    // "machine:<id>" = one CCAM machine (the dashboard's `sources` scope).
+    this.machineFilter = (context && context.globalState.get(MACHINE_FILTER_KEY, "")) || "";
+  }
+
+  /** Append the machine scope to an API path. */
+  scoped(path) {
+    if (!this.machineFilter) return path;
+    const sep = path.includes("?") ? "&" : "?";
+    return `${path}${sep}sources=${encodeURIComponent(this.machineFilter)}`;
+  }
+
+  /** Remember a machine filter choice and reload. */
+  async setMachineFilter(value) {
+    const next = typeof value === "string" ? value : "";
+    if (next && next !== "local" && !next.startsWith("machine:")) return;
+    this.machineFilter = next;
+    try {
+      await this.context.globalState.update(MACHINE_FILTER_KEY, next);
+    } catch (_) {}
+    this.refresh();
   }
 
   log(msg) {
@@ -97,6 +125,9 @@ class DashboardWebviewProvider {
       case "clearHistory":
         vscode.commands.executeCommand("claude-code-agent-monitor.clearHistory");
         break;
+      case "setMachineFilter":
+        this.setMachineFilter(msg.target);
+        break;
       case "ready":
         this.log("webview READY");
         this.refresh();
@@ -123,6 +154,7 @@ class DashboardWebviewProvider {
       (t.total_cache_read || 0) +
       (t.total_cache_write || 0);
 
+    const machines = Array.isArray(d.machines) ? d.machines : [];
     const snapshot = {
       status: this.status,
       port: d.port || null,
@@ -156,7 +188,13 @@ class DashboardWebviewProvider {
         status: s.status || "unknown",
         model: s.model || "unknown",
         started_at: s.started_at,
+        machine: s.machine_id ? machineLabel(machines, s.machine_id) : null,
       })),
+      machines: machines
+        .filter((m) => !m.revoked)
+        .map((m) => ({ value: `machine:${m.id}`, label: machineLabel(machines, m.id) }))
+        .sort((a, b) => a.label.localeCompare(b.label)),
+      machineFilter: this.machineFilter,
       history: this.history,
       ts: Date.now(),
     };
@@ -194,9 +232,15 @@ class DashboardWebviewProvider {
           this.data.port = p;
           foundActive = true;
           try {
-            this.data.stats = await this.f(4820, "/api/stats");
-            this.data.analytics = await this.f(4820, "/api/analytics");
-            const sess = await this.f(4820, "/api/sessions?limit=12");
+            this.data.stats = await this.f(4820, this.scoped("/api/stats"));
+            this.data.analytics = await this.f(4820, this.scoped("/api/analytics"));
+            const sess = await this.f(4820, this.scoped("/api/sessions?limit=12"));
+            try {
+              const m = await this.f(4820, "/api/machines");
+              this.data.machines = (m && m.machines) || [];
+            } catch (_) {
+              this.data.machines = [];
+            }
             this.data.sessions = Array.isArray(sess)
               ? sess
               : (sess && (sess.sessions || sess.rows || sess.data)) || [];
@@ -262,9 +306,15 @@ class DashboardWebviewProvider {
     this.data.endpoint = target.label;
     this.data.authError = false;
     try {
-      this.data.stats = await getJson(target, "/api/stats", 5000);
-      this.data.analytics = await getJson(target, "/api/analytics", 5000);
-      const sess = await getJson(target, "/api/sessions?limit=12", 5000);
+      this.data.stats = await getJson(target, this.scoped("/api/stats"), 5000);
+      this.data.analytics = await getJson(target, this.scoped("/api/analytics"), 5000);
+      const sess = await getJson(target, this.scoped("/api/sessions?limit=12"), 5000);
+      try {
+        const m = await getJson(target, "/api/machines", 5000);
+        this.data.machines = (m && m.machines) || [];
+      } catch (_) {
+        this.data.machines = [];
+      }
       this.data.sessions = Array.isArray(sess)
         ? sess
         : (sess && (sess.sessions || sess.rows || sess.data)) || [];
@@ -511,6 +561,9 @@ class DashboardWebviewProvider {
   .session .meta { min-width: 0; flex: 1; }
   .session .name { font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .session .sub { color: var(--muted); font-size: 10px; display: flex; gap: 6px; align-items: center; }
+  .machine-filter label { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--muted, #9aa0a6); }
+  .machine-filter select { flex: 1; min-width: 0; background: var(--card); color: inherit; border: 1px solid var(--border); border-radius: 6px; padding: 3px 6px; font: inherit; }
+  .session .badge.machine { color: #7dd3fc; border-color: rgba(56,189,248,.35); background: rgba(56,189,248,.10); }
   .session .badge {
     background: var(--hover); padding: 1px 6px; border-radius: 999px; font-size: 9.5px;
   }
@@ -681,13 +734,24 @@ try {
               <div class="avatar">\${icon}</div>
               <div class="meta">
                 <div class="name">\${esc(x.name)}</div>
-                <div class="sub"><span>\${esc(ago(x.started_at))}</span><span class="badge">\${esc(x.model)}</span></div>
+                <div class="sub"><span>\${esc(ago(x.started_at))}</span>\${x.machine ? '<span class="badge machine" title="Machine">'+esc(x.machine)+'</span>' : ''}<span class="badge">\${esc(x.model)}</span></div>
               </div>
             </div>\`;
         }).join('')
       : '<div class="empty">No recent sessions yet.</div>';
 
+    const machineOptions = (s.machines || []).length
+      ? [['', 'All machines'], ['local', 'Dashboard host']]
+          .concat((s.machines || []).map(m => [m.value, m.label]))
+          .map(([v, l]) => '<option value="'+esc(v)+'"'+(v === (s.machineFilter || '') ? ' selected' : '')+'>'+esc(l)+'</option>')
+          .join('')
+      : '';
+    const machinePicker = machineOptions
+      ? '<div class="section machine-filter"><label>Machine <select id="machineFilter">'+machineOptions+'</select></label></div>'
+      : '';
+
     $('content').innerHTML = \`
+      \${machinePicker}
       <div class="section">
         <div class="section-h">Live Stats <span class="chip">auto · 5s</span></div>
         <div class="stats">
@@ -761,6 +825,12 @@ try {
     document.querySelectorAll('.session').forEach(el => el.addEventListener('click', () => {
       vscode.postMessage({ command: 'openDashboard', target: el.getAttribute('data-id') });
     }));
+    const machineSelect = $('machineFilter');
+    if (machineSelect && machineSelect.addEventListener) {
+      machineSelect.addEventListener('change', () => {
+        vscode.postMessage({ command: 'setMachineFilter', target: machineSelect.value });
+      });
+    }
   };
 
   const postCmd = (c, target) => vscode.postMessage({ command: c, target });

@@ -3,13 +3,13 @@
  * @author Son Nguyen <hoangson091104@gmail.com>
  */
 
-const CACHE_NAME = "wiki-v152";
+const CACHE_NAME = "wiki-v153";
 const PRECACHE = [
   "./",
   "./index.html",
   "./style.css?v=16",
   "./script.js?v=59",
-  "./i18n-content.js?v=130",
+  "./i18n-content.js?v=131",
   "./manifest.json",
   "../favicon.svg",
 ];

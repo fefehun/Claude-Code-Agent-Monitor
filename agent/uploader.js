@@ -303,6 +303,7 @@ class Uploader {
       } else {
         // A missing ack (disconnect) is retried after the next connection;
         // only permanent refusals stop mirroring the file.
+        if (!ack) this.stalled = true;
         f.disabled = !!ack && ["TOO_LARGE", "BAD_PATH", "QUOTA"].includes(ack.code);
         this.lastError = `${f.rel}: ${ack ? ack.code : "no ack"}`;
         break;
@@ -338,6 +339,7 @@ class Uploader {
       this.uploadedFiles++;
       return buf.length;
     }
+    if (!ack) this.stalled = true;
     f.disabled = !!ack && ["TOO_LARGE", "BAD_PATH", "QUOTA"].includes(ack.code);
     this.lastError = `${f.rel}: ${ack ? ack.code : "no ack"}`;
     return 0;
@@ -345,8 +347,10 @@ class Uploader {
 
   /**
    * Upload pending work, main transcripts first, up to a byte budget per call
-   * so one huge history never starves live sessions. Returns bytes sent and
-   * whether work remains.
+   * so one huge history never starves live sessions. Returns bytes sent,
+   * whether work remains, and `stalled` when a send got no ack at all (the
+   * connection is gone): the pass stops there instead of trying every other
+   * file against a dead socket.
    */
   async pump(budget = MAX_TICK_BYTES) {
     const pending = this.pendingFiles().sort((a, b) => {
@@ -354,12 +358,13 @@ class Uploader {
       return rank(a) - rank(b);
     });
     let sent = 0;
+    this.stalled = false;
     for (const f of pending) {
-      if (sent >= budget) break;
+      if (sent >= budget || this.stalled) break;
       sent +=
         f.kind === "append" ? await this._uploadAppend(f, budget - sent) : await this._uploadPut(f);
     }
-    return { sent, remaining: this.pendingFiles().length };
+    return { sent, remaining: this.pendingFiles().length, stalled: this.stalled };
   }
 
   /** Number of tracked files belonging to a session. */

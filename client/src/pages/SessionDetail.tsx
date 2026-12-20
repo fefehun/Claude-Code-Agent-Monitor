@@ -38,6 +38,8 @@
  *   exports before changing assumptions here.
  * - `../components/EventFiltersInfo` — repository-local contract consumed by this module; review
  *   its exports before changing assumptions here.
+ * - `../components/MachineBadge` — repository-local contract consumed by this module; review its
+ *   exports before changing assumptions here.
  * - `../components/OpenInEditor` — repository-local contract consumed by this module; review its
  *   exports before changing assumptions here.
  * - `../components/PaletteActionProvider` — repository-local contract consumed by this module;
@@ -253,6 +255,7 @@
  *
  * ----------------------------------------------------------------------------- */
 
+import { MachineBadge } from "../components/MachineBadge";
 import {
   useEffect,
   useState,
@@ -923,6 +926,7 @@ export function SessionDetail() {
               <span title={session.id}>{session.id.slice(0, 16)}</span>
               <CopyButton text={session.id} />
             </span>
+            <MachineBadge machineId={session.machine_id} className="text-xs" />
             {session.model && (
               <span className="inline-flex items-center gap-1.5 text-xs text-gray-400 bg-surface-2 px-2 py-1 rounded">
                 <Cpu className="w-3 h-3 text-gray-500" />

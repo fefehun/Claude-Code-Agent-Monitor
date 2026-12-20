@@ -33,10 +33,14 @@
  *   changing assumptions here.
  * - `../lib/appEvents` — repository-local contract consumed by this module; review its exports
  *   before changing assumptions here.
+ * - `../lib/baseUrl` — repository-local contract consumed by this module; review its exports before
+ *   changing assumptions here.
  * - `../lib/eventBus` — repository-local contract consumed by this module; review its exports
  *   before changing assumptions here.
  * - `../lib/types` — repository-local contract consumed by this module; review its exports before
  *   changing assumptions here.
+ * - `./MachineScopeSelect` — repository-local contract consumed by this module; review its exports
+ *   before changing assumptions here.
  * - `./Select` — repository-local contract consumed by this module; review its exports before
  *   changing assumptions here.
  *
@@ -246,6 +250,7 @@
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { MachineScopeSelect } from "./MachineScopeSelect";
 import { NavLink } from "react-router";
 import { useTranslation } from "react-i18next";
 import {
@@ -917,6 +922,13 @@ export function Sidebar({ wsConnected, collapsed, onToggle }: SidebarProps) {
           </button>
         )}
       </div>
+
+      {/* Machine scope (only once CCAM machines exist) */}
+      {!collapsed && (
+        <div className="px-2 pb-2 flex-shrink-0 empty:hidden">
+          <MachineScopeSelect />
+        </div>
+      )}
 
       {/* Language controls */}
       <div className="px-2 pb-2 flex-shrink-0">

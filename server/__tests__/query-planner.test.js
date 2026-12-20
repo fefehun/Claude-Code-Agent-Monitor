@@ -41,7 +41,7 @@ for (const [name, Constructor] of [
         CREATE INDEX by_session ON events(session_id,event_type);
         CREATE INDEX by_agent ON events(agent_id,event_type);
         CREATE INDEX by_tool ON events(tool_name) WHERE tool_name IS NOT NULL;
-        CREATE TABLE sessions(id TEXT,provider TEXT,source TEXT,status TEXT,cwd TEXT);
+        CREATE TABLE sessions(id TEXT,provider TEXT,source TEXT,status TEXT,cwd TEXT,machine_id TEXT);
         CREATE INDEX by_status ON sessions(status);
         CREATE INDEX by_provider ON sessions(provider);`);
         db.transaction(() => {
@@ -54,7 +54,9 @@ for (const [name, Constructor] of [
               i % 2 ? "Read" : "Agent",
               "payload"
             );
-          const session = db.prepare("INSERT INTO sessions VALUES(?,?,?,?,?)");
+          const session = db.prepare(
+            "INSERT INTO sessions(id,provider,source,status,cwd) VALUES(?,?,?,?,?)"
+          );
           for (let i = 0; i < 2000; i++)
             session.run(`s${i}`, "codex", "local", i < 10 ? "active" : "completed", "/project");
         })();

@@ -202,5 +202,12 @@
     "host": "대시보드 호스트",
     "online": "agent 온라인",
     "offline": "agent 오프라인"
+  },
+  "machineScope": {
+    "label": "머신",
+    "all": "모든 머신",
+    "host": "대시보드 호스트",
+    "custom": "사용자 지정 선택(설정)",
+    "badgeTitle": "머신: {{name}}"
   }
 }

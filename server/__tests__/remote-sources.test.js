@@ -515,13 +515,19 @@ describe("source-filter helper", () => {
     assert.equal(sourceFilter.parseSources({ query: { sources: "  ,, " } }), null);
   });
   it("builds a column clause and a subquery clause", () => {
+    // `local` is the dashboard host only: sessions sent by CCAM machines
+    // (machine_id set) are scoped as `machine:<id>`.
     assert.deepEqual(sourceFilter.sourceColumnClause(["local", "a"]), {
-      clause: "s.source IN (?,?)",
+      clause: "((s.source = ? AND s.machine_id IS NULL) OR s.source IN (?))",
       params: ["local", "a"],
     });
     assert.deepEqual(sourceFilter.sessionIdInSourcesClause(["local"], "e.session_id"), {
-      clause: "e.session_id IN (SELECT id FROM sessions WHERE source IN (?))",
+      clause: "e.session_id IN (SELECT id FROM sessions WHERE (source = ? AND machine_id IS NULL))",
       params: ["local"],
+    });
+    assert.deepEqual(sourceFilter.sourceColumnClause(["machine:m1", "machine:m2"]), {
+      clause: "s.machine_id IN (?,?)",
+      params: ["m1", "m2"],
     });
     assert.deepEqual(sourceFilter.sourceColumnClause(null), { clause: "", params: [] });
   });

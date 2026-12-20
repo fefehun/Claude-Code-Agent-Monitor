@@ -41,6 +41,8 @@
  *   changing assumptions here.
  * - `../lib/types` — repository-local contract consumed by this module; review its exports before
  *   changing assumptions here.
+ * - `./MachineBadge` — repository-local contract consumed by this module; review its exports before
+ *   changing assumptions here.
  * - `./OpenInEditor` — repository-local contract consumed by this module; review its exports before
  *   changing assumptions here.
  * - `./StatusBadge` — repository-local contract consumed by this module; review its exports before
@@ -192,6 +194,7 @@
  *
  * ----------------------------------------------------------------------------- */
 
+import { MachineBadge } from "./MachineBadge";
 import { useTranslation } from "react-i18next";
 import { Bot, GitBranch, Clock, Wrench, Cpu, Coins } from "lucide-react";
 import { useNavigate } from "react-router";
@@ -428,6 +431,7 @@ export function AgentCard({
                 {subtitle}
               </p>
             )}
+            {isMain && <MachineBadge machineId={session?.machine_id} className="mt-1" />}
           </div>
         </div>
         {/* compact: cards are narrow — inline reason chip would squeeze the

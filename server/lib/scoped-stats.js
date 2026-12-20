@@ -6,6 +6,8 @@
  * @author Son Nguyen <hoangson091104@gmail.com>
  */
 
+const { sourceColumnClause } = require("./source-filter");
+
 function placeholders(values) {
   return values.map(() => "?").join(",");
 }
@@ -15,8 +17,9 @@ function sessionScope(sources, providers, alias = "") {
   const clauses = [];
   const params = [];
   if (sources?.length) {
-    clauses.push(`${prefix}source IN (${placeholders(sources)})`);
-    params.push(...sources);
+    const scope = sourceColumnClause(sources, `${prefix}source`);
+    clauses.push(scope.clause);
+    params.push(...scope.params);
   }
   if (providers?.length) {
     clauses.push(`${prefix}provider IN (${placeholders(providers)})`);

@@ -1233,7 +1233,7 @@ Pulls history from **every enabled** source sequentially (one SSH connection at 
 
 #### The `sources` filter
 
-`GET /api/sessions`, `/api/events`, `/api/agents`, `/api/stats`, and `/api/analytics` accept an optional `sources` query parameter: a comma-separated list of source ids to include (omit for all). `GET /api/sessions/facets` correspondingly returns a `sources: string[]` array (alongside `cwds`) listing the distinct `sessions.source` values so the UI can build the filter dropdown.
+`GET /api/sessions`, `/api/events`, `/api/agents`, `/api/stats`, and `/api/analytics` accept an optional `sources` query parameter: a comma-separated list of source ids to include (omit for all). Besides remote source ids, `local` means the dashboard host's own sessions (not those its CCAM machine agents sent) and `machine:<id>` means the sessions of one CCAM machine (`sessions.machine_id`); the same scope applies to `GET /api/sessions/:id`, `/api/pricing/cost/:id`, workflows, and costs. The facets' `sources` array lists a `machine:<id>` entry for every machine that has sessions. `GET /api/sessions/facets` correspondingly returns a `sources: string[]` array (alongside `cwds`) listing the distinct `sessions.source` values so the UI can build the filter dropdown.
 
 ```bash
 curl "http://localhost:4820/api/sessions?sources=local,4d1f0e2a-7b9c-4c33-8a21-9e0f7b6d4c11"

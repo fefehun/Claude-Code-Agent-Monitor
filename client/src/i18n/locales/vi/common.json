@@ -202,5 +202,12 @@
     "host": "Máy chủ bảng điều khiển",
     "online": "agent trực tuyến",
     "offline": "agent ngoại tuyến"
+  },
+  "machineScope": {
+    "label": "Máy",
+    "all": "Tất cả các máy",
+    "host": "Máy chủ dashboard",
+    "custom": "Lựa chọn tùy chỉnh (Cài đặt)",
+    "badgeTitle": "Máy: {{name}}"
   }
 }

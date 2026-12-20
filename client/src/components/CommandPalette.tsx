@@ -94,6 +94,8 @@
  *   before changing assumptions here.
  * - `../lib/fuzzy` — repository-local contract consumed by this module; review its exports before
  *   changing assumptions here.
+ * - `../lib/machineNames` — repository-local contract consumed by this module; review its exports
+ *   before changing assumptions here.
  * - `../lib/paletteCommands` — repository-local contract consumed by this module; review its
  *   exports before changing assumptions here.
  * - `../lib/paletteDiscovery` — repository-local contract consumed by this module; review its
@@ -292,6 +294,8 @@ import { useLocation, useNavigate } from "react-router";
 import { useTranslation } from "react-i18next";
 import { CornerDownLeft, FolderOpen, Search, type LucideIcon } from "lucide-react";
 import { api } from "../lib/api";
+import { MACHINE_SCOPE_PREFIX, machineName } from "../lib/machineNames";
+import type { Machine } from "../lib/types";
 import type { Session } from "../lib/types";
 import { fuzzyMatchFields, highlightSegments } from "../lib/fuzzy";
 import {
@@ -538,9 +542,12 @@ export function CommandPalette() {
     // taking the launcher down for.
     void (async () => {
       try {
-        const [facetRes, sourceRes] = await Promise.all([
+        const [facetRes, sourceRes, machineRes] = await Promise.all([
           api.sessions.facets(),
           api.remoteSources.list().catch(() => ({ sources: [] })),
+          Promise.resolve()
+            .then(() => api.machines.list())
+            .catch(() => ({ machines: [] as Machine[] })),
         ]);
         if (cancelled) return;
         const labels = new Map(
@@ -549,6 +556,10 @@ export function CommandPalette() {
             source.label,
           ])
         );
+        // CCAM machines appear as `machine:<id>` scope tokens.
+        for (const machine of machineRes.machines || []) {
+          labels.set(`${MACHINE_SCOPE_PREFIX}${machine.id}`, machineName(machine));
+        }
         setFacets({
           projects: facetRes.cwds,
           sources: facetRes.sources.map((id) => ({ id, label: labels.get(id) ?? id })),

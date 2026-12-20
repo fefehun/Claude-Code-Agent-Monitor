@@ -14,7 +14,12 @@ const { setImmediate: yieldToEventLoop } = require("node:timers/promises");
 const { stmts, db, readRowsQuery, TASK_EVENTS_SQL } = require("../db");
 const { broadcast } = require("../websocket");
 const { calculateProviderCost, attachAgentCosts } = require("./pricing");
-const { parseSources, sourceColumnClause } = require("../lib/source-filter");
+const {
+  MACHINE_PREFIX,
+  parseSources,
+  sessionMatchesSources,
+  sourceColumnClause,
+} = require("../lib/source-filter");
 const {
   parseProviders,
   parseExactProvider,
@@ -126,7 +131,7 @@ function sessionIsInScope(session, req) {
   const sources = parseSources(req);
   const providers = parseProviders(req);
   return (
-    (!sources || sources.includes(session.source || "local")) &&
+    sessionMatchesSources(session, sources) &&
     (!providers || providers.includes(session.provider || "claude"))
   );
 }
@@ -510,6 +515,14 @@ router.get("/facets", (req, res) => {
   // Distinct origins present in the data, so the UI can offer a source facet /
   // scope selector. Always includes at least 'local' (the column default).
   const sources = stmts.distinctSessionSources.all().map((r) => r.source);
+  // CCAM machines with sessions are scope options of their own.
+  for (const r of db
+    .prepare(
+      "SELECT DISTINCT machine_id FROM sessions WHERE machine_id IS NOT NULL ORDER BY machine_id"
+    )
+    .all()) {
+    sources.push(`${MACHINE_PREFIX}${r.machine_id}`);
+  }
   const providers = stmts.distinctSessionProviders.all().map((r) => r.provider);
   res.json({ cwds: rows.map((r) => r.cwd), sources, providers });
 });

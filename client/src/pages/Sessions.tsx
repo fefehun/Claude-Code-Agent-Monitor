@@ -31,6 +31,8 @@
  * ## Local dependency edges
  * - `../components/EmptyState` — repository-local contract consumed by this module; review its
  *   exports before changing assumptions here.
+ * - `../components/MachineBadge` — repository-local contract consumed by this module; review its
+ *   exports before changing assumptions here.
  * - `../components/MultiSelect` — repository-local contract consumed by this module; review its
  *   exports before changing assumptions here.
  * - `../components/OpenInEditor` — repository-local contract consumed by this module; review its
@@ -236,6 +238,7 @@
  *
  * ----------------------------------------------------------------------------- */
 
+import { MachineBadge } from "../components/MachineBadge";
 import { useEffect, useRef, useState, useCallback, useSyncExternalStore } from "react";
 import { Link, useNavigate } from "react-router";
 import { useTranslation } from "react-i18next";
@@ -804,6 +807,7 @@ export function Sessions() {
                           </p>
                         </div>
                         <div className="flex shrink-0 items-center gap-2">
+                          <MachineBadge machineId={session.machine_id} />
                           {session.source && session.source !== "local" && (
                             <span
                               className="inline-flex items-center gap-1 text-[10px] font-semibold text-sky-300 bg-sky-500/10 border border-sky-500/25 px-1.5 py-0.5 rounded-full"

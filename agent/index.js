@@ -24,6 +24,11 @@ const PUMP_INTERVAL_MS = 1500;
 const DISCOVER_EVERY_TICKS = 20;
 const CENSUS_INTERVAL_MS = 15_000;
 const ACK_TIMEOUT_MS = 60_000;
+/** A history drain waits this long (growing per idle round) when nothing could be sent. */
+const DRAIN_IDLE_BASE_MS = 1000;
+const DRAIN_IDLE_MAX_MS = 5000;
+/** Idle rounds (no byte accepted) before a drain gives up; the periodic pump keeps going. */
+const DRAIN_MAX_IDLE_ROUNDS = 120;
 const LOCK_STALE_MS = 30_000;
 
 function agentVersion() {
@@ -435,12 +440,39 @@ class CcamAgent extends EventEmitter {
     if (handle) this.streams.set(msg.id, handle);
   }
 
+  /**
+   * Upload everything pending (history sync). Every round yields to the event
+   * loop — the agent may share a thread with other code (the VS Code extension
+   * host) — and a round that could send nothing (socket gone, dashboard
+   * refusing for now) backs off instead of spinning; a dead socket ends the
+   * drain at once.
+   */
   async _drain() {
+    let idle = 0;
     for (let i = 0; i < 100_000; i++) {
-      if (!this.ws) throw Object.assign(new Error("disconnected"), { code: "ENOAGENT" });
-      const { remaining } = await this._pumpOnce(16 * 1024 * 1024);
+      if (!this._isOpen()) throw Object.assign(new Error("disconnected"), { code: "ENOAGENT" });
+      const { sent, remaining, stalled } = await this._pumpOnce(16 * 1024 * 1024);
       if (remaining === 0) return;
+      if (stalled && !this._isOpen()) {
+        throw Object.assign(new Error("disconnected"), { code: "ENOAGENT" });
+      }
+      if (sent > 0) {
+        idle = 0;
+        await new Promise((resolve) => setImmediate(resolve));
+        continue;
+      }
+      idle++;
+      if (idle > DRAIN_MAX_IDLE_ROUNDS) {
+        throw Object.assign(new Error("upload made no progress"), { code: "ESTALLED" });
+      }
+      await new Promise((resolve) =>
+        setTimeout(resolve, Math.min(DRAIN_IDLE_BASE_MS * idle, DRAIN_IDLE_MAX_MS))
+      );
     }
+  }
+
+  _isOpen() {
+    return !!this.ws && this.ws.readyState === WebSocket.OPEN;
   }
 
   async _pumpOnce(budget) {

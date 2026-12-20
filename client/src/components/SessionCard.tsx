@@ -37,6 +37,8 @@
  *   changing assumptions here.
  * - `../lib/types` — repository-local contract consumed by this module; review its exports before
  *   changing assumptions here.
+ * - `./MachineBadge` — repository-local contract consumed by this module; review its exports before
+ *   changing assumptions here.
  * - `./OpenInEditor` — repository-local contract consumed by this module; review its exports before
  *   changing assumptions here.
  * - `./StatusBadge` — repository-local contract consumed by this module; review its exports before
@@ -188,6 +190,7 @@
  *
  * ----------------------------------------------------------------------------- */
 
+import { MachineBadge } from "./MachineBadge";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
 import { FolderOpen, Bot, Clock, Coins, Cpu } from "lucide-react";
@@ -327,6 +330,7 @@ export function SessionCard({ session, onClick, statusDisplay = "badge" }: Sessi
             <p className="text-[11px] text-gray-500 font-mono truncate">
               {session.id.slice(0, 12)}
             </p>
+            <MachineBadge machineId={session.machine_id} className="mt-1" />
           </div>
         </div>
         {/* compact: cards are narrow — inline reason chip would squeeze the

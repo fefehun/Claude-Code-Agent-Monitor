@@ -202,5 +202,12 @@
     "host": "Host del panel",
     "online": "agente en línea",
     "offline": "agente desconectado"
+  },
+  "machineScope": {
+    "label": "Máquina",
+    "all": "Todas las máquinas",
+    "host": "Host del panel",
+    "custom": "Selección personalizada (Ajustes)",
+    "badgeTitle": "Máquina: {{name}}"
   }
 }

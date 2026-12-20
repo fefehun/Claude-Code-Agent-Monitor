@@ -168,7 +168,7 @@ function fixture(Constructor, slow = false) {
   const file = path.join(root, `${++sequence}.db`);
   const db = new Constructor(file);
   db.pragma("journal_mode = WAL");
-  db.exec(`CREATE TABLE sessions(id TEXT PRIMARY KEY, source TEXT, provider TEXT, status TEXT);
+  db.exec(`CREATE TABLE sessions(id TEXT PRIMARY KEY, source TEXT, provider TEXT, status TEXT, machine_id TEXT);
     CREATE TABLE agents(id TEXT PRIMARY KEY, session_id TEXT, status TEXT);`);
   if (slow) {
     db.exec(`CREATE TABLE limits(n INTEGER); INSERT INTO limits VALUES(5000000);
@@ -177,7 +177,7 @@ function fixture(Constructor, slow = false) {
       ) SELECT n AS id FROM counter;`);
   } else {
     db.exec(`CREATE TABLE events(id INTEGER PRIMARY KEY, session_id TEXT, created_at TEXT);
-      INSERT INTO sessions VALUES('local','local','claude','active'),('box','src_box','codex','completed');
+      INSERT INTO sessions(id,source,provider,status) VALUES('local','local','claude','active'),('box','src_box','codex','completed');
       INSERT INTO agents VALUES('a','local','working'),('b','box','completed');
       INSERT INTO events VALUES(1,'local',datetime('now')),(2,'box',datetime('now')),(3,'box',datetime('now'));`);
   }

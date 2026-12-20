@@ -46,6 +46,10 @@
  *   before changing assumptions here.
  * - `../lib/eventBus` — repository-local contract consumed by this module; review its exports
  *   before changing assumptions here.
+ * - `../lib/machineNames` — repository-local contract consumed by this module; review its exports
+ *   before changing assumptions here.
+ * - `../lib/machines` — repository-local contract consumed by this module; review its exports
+ *   before changing assumptions here.
  * - `../lib/remoteDataEvents` — repository-local contract consumed by this module; review its
  *   exports before changing assumptions here.
  *
@@ -78,6 +82,8 @@
  *   freshness and cleanup semantics.
  * - `useEffect` — lifecycle/state dependency detected in this module; preserve dependency freshness
  *   and cleanup semantics.
+ * - `useMachines` — lifecycle/state dependency detected in this module; preserve dependency
+ *   freshness and cleanup semantics.
  * - `useState` — lifecycle/state dependency detected in this module; preserve dependency freshness
  *   and cleanup semantics.
  * - `useTranslation` — lifecycle/state dependency detected in this module; preserve dependency
@@ -219,6 +225,8 @@ import {
   ListChecks,
 } from "lucide-react";
 import { api } from "../lib/api";
+import { useMachines } from "../lib/machines";
+import { machineIdFromScopeToken, machineNameById } from "../lib/machineNames";
 import type {
   RemoteProvider,
   RemoteProviderStatus,
@@ -287,6 +295,7 @@ export function RemoteSources() {
   const [facetSources, setFacetSources] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [scope, setScope] = useDataScope();
+  const machines = useMachines();
 
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -336,10 +345,13 @@ export function RemoteSources() {
    * Display label for a machine id: "This machine" for `local`, the source's label for a configured
    * source, or the raw id.
    */
-  const labelFor = (id: string) =>
-    id === "local"
+  const labelFor = (id: string) => {
+    const machineId = machineIdFromScopeToken(id);
+    if (machineId) return machineNameById(machines, machineId);
+    return id === "local"
       ? t("remoteSources.thisMachine", "This machine")
       : sources.find((s) => s.id === id)?.label || id;
+  };
 
   function setMode(mode: ScopeMode) {
     if (mode === "selected") {

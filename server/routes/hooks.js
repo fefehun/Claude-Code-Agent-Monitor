@@ -1334,19 +1334,34 @@ const processEvent = db.transaction((hookType, data, origin = null) => {
         } else {
           // A capped parse only contains the newest turns, so it must never delete
           // older persisted rows. Stable turn IDs make this append path replay-safe.
+          // The persisted turns are read once into sets: one query per parsed
+          // turn rescanned every TurnDuration row of the session (json_extract,
+          // no index), which made a long session's resync O(turns x rows) and
+          // pinned the event loop while a machine agent uploaded it.
+          const knownTurnIds = new Set();
+          const knownTurnKeys = new Set();
+          const turnKey = (createdAt, durationMs) => `${createdAt}\u0000${Number(durationMs)}`;
+          for (const row of db
+            .prepare(
+              `SELECT created_at, json_extract(data, '$.durationMs') AS duration_ms,
+                      json_extract(data, '$.turnId') AS turn_id
+               FROM events WHERE session_id = ? AND event_type = 'TurnDuration'`
+            )
+            .all(sessionId)) {
+            if (row.turn_id != null) knownTurnIds.add(row.turn_id);
+            knownTurnKeys.add(turnKey(row.created_at, row.duration_ms));
+          }
           for (const turn of turns) {
+            // Same matching as the former SQL: a NULL timestamp or duration
+            // never equals anything, so such a turn is always inserted.
             const existing = turn.turnId
-              ? db
-                  .prepare(
-                    "SELECT 1 FROM events WHERE session_id = ? AND event_type = 'TurnDuration' AND json_extract(data, '$.turnId') = ? LIMIT 1"
-                  )
-                  .get(sessionId, turn.turnId)
-              : db
-                  .prepare(
-                    "SELECT 1 FROM events WHERE session_id = ? AND event_type = 'TurnDuration' AND created_at = ? AND json_extract(data, '$.durationMs') = ? LIMIT 1"
-                  )
-                  .get(sessionId, turn.timestamp, turn.durationMs);
+              ? knownTurnIds.has(turn.turnId)
+              : turn.timestamp != null &&
+                turn.durationMs != null &&
+                knownTurnKeys.has(turnKey(turn.timestamp, turn.durationMs));
             if (existing) continue;
+            if (turn.turnId) knownTurnIds.add(turn.turnId);
+            knownTurnKeys.add(turnKey(turn.timestamp, turn.durationMs));
 
             const summary = insertTurn(turn);
             insertedTurns += 1;

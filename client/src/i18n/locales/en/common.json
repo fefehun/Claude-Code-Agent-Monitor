@@ -202,5 +202,12 @@
     "host": "Dashboard host",
     "online": "agent online",
     "offline": "agent offline"
+  },
+  "machineScope": {
+    "label": "Machine",
+    "all": "All machines",
+    "host": "Dashboard host",
+    "custom": "Custom selection (Settings)",
+    "badgeTitle": "Machine: {{name}}"
   }
 }

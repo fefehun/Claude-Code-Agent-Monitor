@@ -33,11 +33,11 @@ function fixture(t, Constructor) {
     db = new Constructor(file);
   db.pragma("journal_mode = WAL");
   db.pragma("foreign_keys = ON");
-  db.exec(`CREATE TABLE sessions(id TEXT PRIMARY KEY,source TEXT,provider TEXT,status TEXT);
+  db.exec(`CREATE TABLE sessions(id TEXT PRIMARY KEY,source TEXT,provider TEXT,status TEXT,machine_id TEXT);
     CREATE TABLE agents(id TEXT PRIMARY KEY,session_id TEXT,status TEXT);
     CREATE TABLE events(id INTEGER PRIMARY KEY AUTOINCREMENT,session_id TEXT,summary TEXT,
       created_at TEXT DEFAULT CURRENT_TIMESTAMP,FOREIGN KEY(session_id) REFERENCES sessions(id) ON DELETE CASCADE);
-    INSERT INTO sessions VALUES('local','local','codex','active'),('remote','box','claude','completed');
+    INSERT INTO sessions(id,source,provider,status) VALUES('local','local','codex','active'),('remote','box','claude','completed');
     INSERT INTO events(id,session_id,summary) VALUES(1,'local','a'),(2,'remote','b'),(3,NULL,'c');`);
   t.after(() => db.close());
   return { db, file };
@@ -168,7 +168,9 @@ for (const [driver, Constructor] of [
     db.pragma("foreign_keys = OFF");
     db.exec("INSERT INTO events(session_id) VALUES('orphan')");
     check();
-    db.exec("INSERT INTO sessions VALUES('orphan','local','claude','completed')");
+    db.exec(
+      "INSERT INTO sessions(id,source,provider,status) VALUES('orphan','local','claude','completed')"
+    );
     check();
     const prepare = db.prepare;
     t.after(() => (db.prepare = prepare));
