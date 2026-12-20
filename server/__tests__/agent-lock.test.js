@@ -1,0 +1,86 @@
+/**
+ * @file The agent's machine lock is kept fresh on its own timer (also while
+ * offline or reconnecting), and an agent that finds another live agent
+ * holding the lock steps aside instead of fighting it for the dashboard
+ * connection (two windows on one machine used to replace each other).
+ * @author Son Nguyen <hoangson091104@gmail.com>
+ */
+const { describe, it, after } = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const WebSocket = require("ws");
+
+const ROOT = fs.mkdtempSync(path.join(os.tmpdir(), "ccam-agent-lock-"));
+process.env.CCAM_STATE_DIR = path.join(ROOT, "state");
+const { CcamAgent } = require("../../agent");
+
+after(() => fs.rmSync(ROOT, { recursive: true, force: true }));
+
+function agent() {
+  const home = path.join(ROOT, `home-${Math.random().toString(36).slice(2)}`);
+  fs.mkdirSync(path.join(home, "projects"), { recursive: true });
+  const a = new CcamAgent({
+    serverUrl: "https://dashboard.invalid",
+    token: "t",
+    claudeHome: home,
+    exportClaudeHome: false,
+  });
+  a.stopped = false;
+  return a;
+}
+
+const tick = (a) => a.lockTimer._onTimeout();
+const readLock = (a) => JSON.parse(fs.readFileSync(a.lock.file, "utf8"));
+
+describe("agent machine lock", () => {
+  it("keeps its lock fresh while not connected", () => {
+    const a = agent();
+    assert.equal(a.lock.tryAcquire(), true);
+    fs.writeFileSync(a.lock.file, JSON.stringify({ pid: process.pid, at: Date.now() - 25_000 }));
+    a.ws = null; // offline / reconnecting: the upload loop is not running
+    a._startLockHeartbeat();
+    tick(a);
+    assert.ok(Date.now() - readLock(a).at < 2000, "heartbeat refreshed the lock");
+    a.stop();
+  });
+
+  it("steps aside when another live agent holds a fresh lock", () => {
+    const a = agent();
+    assert.equal(a.lock.tryAcquire(), true);
+    // Another window's agent (a live process) took the lock over.
+    fs.writeFileSync(a.lock.file, JSON.stringify({ pid: process.ppid, at: Date.now() }));
+    let closed = null;
+    a.ws = { readyState: WebSocket.OPEN, close: (code, reason) => (closed = [code, reason]) };
+    a._startLockHeartbeat();
+    tick(a);
+    assert.equal(a.state, "standby");
+    assert.deepEqual(closed, [1000, "standby"]);
+    assert.equal(readLock(a).pid, process.ppid, "the other agent keeps its lock");
+    a.ws = null;
+    a.stop();
+  });
+
+  it("stops the heartbeat with the agent", () => {
+    const a = agent();
+    a._startLockHeartbeat();
+    assert.ok(a.lockTimer);
+    a.stop();
+    assert.equal(a.lockTimer, null);
+  });
+
+  it("drops a connection the dashboard has been silent on and reconnects", () => {
+    const a = agent();
+    let terminated = false;
+    a.ws = { readyState: WebSocket.OPEN, terminate: () => (terminated = true) };
+    a.lastHeard = Date.now();
+    assert.equal(a._checkServerSilence(), false, "recent ping: keep the connection");
+    assert.equal(terminated, false);
+    a.lastHeard = Date.now() - 120_000;
+    assert.equal(a._checkServerSilence(), true);
+    assert.equal(terminated, true, "silent socket terminated so the close handler reconnects");
+    a.ws = null;
+    a.stop();
+  });
+});

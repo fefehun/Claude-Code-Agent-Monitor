@@ -241,13 +241,23 @@ router.post("/:id/sync", (req, res) => {
       const { importFromDirectory } = require("../../scripts/import-history");
       // Sessions that already exist but are not this machine's (the dashboard
       // host's own, or another machine's with a colliding id) are neither
-      // re-imported from this mirror nor re-tagged.
+      // re-imported from this mirror nor re-tagged. An untagged session whose
+      // transcript is in this machine's mirror is this machine's: the import
+      // itself creates such rows (the check runs again after it), and the
+      // dashboard host's own sessions never live in a machine mirror.
+      const mirrorRoot = mirror.mirrorProjectsDir(row.id);
       const foreign = (id) => {
         const s = dbModule.stmts.getSession.get(id);
-        return !!s && s.machine_id !== row.id;
+        if (!s || s.machine_id === row.id) return false;
+        if (s.machine_id) return true;
+        return !(
+          typeof s.transcript_path === "string" &&
+          s.transcript_path.startsWith(mirrorRoot + path.sep)
+        );
       };
       const untouchable = new Set();
-      const counters = await importFromDirectory(dbModule, mirror.mirrorProjectsDir(row.id), {
+      const counters = await importFromDirectory(dbModule, mirrorRoot, {
+        snapshots: false,
         isExcludedSession: (id) => {
           if (!foreign(id)) return false;
           untouchable.add(id);

@@ -125,6 +125,22 @@ function cardPromptPreview(messages) {
 /**
  * Parse a single JSONL session file to extract session metadata.
  */
+/**
+ * The part of a main-transcript tool_use input the import still needs. Only
+ * `Agent` calls are read later (importSubagents: description, subagent_type,
+ * the first 500 prompt characters); every other input — whole file contents
+ * for Write/Edit, command output — was held for the entire parse and made a
+ * multi-GB transcript exhaust the server's heap.
+ */
+function agentToolInput(name, input) {
+  if (name !== "Agent" || !input || typeof input !== "object") return null;
+  return {
+    description: input.description,
+    subagent_type: input.subagent_type,
+    prompt: typeof input.prompt === "string" ? input.prompt.slice(0, 500) : input.prompt,
+  };
+}
+
 async function parseSessionFile(filePath) {
   const sessionId = path.basename(filePath, ".jsonl");
 
@@ -321,7 +337,7 @@ async function parseSessionFile(filePath) {
             toolUses.push({
               name: block.name,
               timestamp: isoTs || firstTimestamp,
-              input: block.input || null,
+              input: agentToolInput(block.name, block.input),
             });
           }
           if (block.type === "thinking") thinkingBlockCount++;
@@ -464,7 +480,8 @@ async function parseSubagentFile(filePath) {
         for (const block of msgContent) {
           if (block && block.type === "tool_result" && block.tool_use_id) {
             toolResults.set(block.tool_use_id, {
-              content: block.content,
+              // Capped while parsing (bounded memory); stored capped anyway.
+              content: truncateForEvent(block.content),
               is_error: !!block.is_error,
               timestamp: isoTs,
             });
@@ -515,7 +532,7 @@ async function parseSubagentFile(filePath) {
               toolCalls.push({
                 id: block.id,
                 name: block.name,
-                input: block.input || null,
+                input: truncateForEvent(block.input || null),
                 timestamp: isoTs,
               });
             }
@@ -1115,7 +1132,8 @@ function writeSubagentFromJsonl(dbModule, sessionId, mainAgentId, subData, optio
       const preKey = `PreToolUse:${tev.tool_use_id}`;
       const postKey = `PostToolUse:${tev.tool_use_id}`;
       const ts = tev.pre_timestamp || subData.startedAt;
-      const truncatedInput = truncateForEvent(tev.tool_input);
+      // Already capped by parseSubagentFile (truncateForEvent is not idempotent).
+      const truncatedInput = tev.tool_input;
 
       if (!recorded.has(preKey)) {
         insertEvent.run(
@@ -1150,7 +1168,7 @@ function writeSubagentFromJsonl(dbModule, sessionId, mainAgentId, subData, optio
             tool_use_id: tev.tool_use_id,
             tool_name: tev.tool_name,
             tool_input: truncatedInput,
-            tool_response: truncateForEvent(tev.tool_response),
+            tool_response: tev.tool_response,
             is_error: tev.is_error,
           }),
           tev.post_timestamp
@@ -2751,14 +2769,26 @@ async function importFromDirectory(dbModule, rootDir, options = {}) {
         continue;
       }
 
-      // Attach subagents discovered next to this session JSONL.
+      // Attach subagents discovered next to this session JSONL. Only their
+      // light part is kept across the whole batch: their per-call tool events
+      // (inputs/outputs, up to 50k chars each) are written one subagent at a
+      // time after the session import below. Holding every subagent's events
+      // of a whole history at once (885 subagents / 53k calls in one session)
+      // exhausted the dashboard's heap during a machine history sync.
       const subPaths = findSessionSubagents(f);
       if (subPaths.length > 0) {
         session.parsedSubagents = [];
+        session._subagentEventPaths = [];
         for (const sp of subPaths) {
           try {
             const subData = await parseSubagentFile(sp);
-            if (subData) session.parsedSubagents.push(subData);
+            if (subData) {
+              if (Array.isArray(subData.toolEvents) && subData.toolEvents.length > 0) {
+                session._subagentEventPaths.push(sp);
+              }
+              subData.toolEvents = [];
+              session.parsedSubagents.push(subData);
+            }
           } catch {
             /* non-fatal */
           }
@@ -2811,12 +2841,43 @@ async function importFromDirectory(dbModule, rootDir, options = {}) {
     });
     importBatch(parsedSessions);
 
+    // Subagent tool events, one subagent at a time (bounded memory). Same
+    // idempotent writer the per-sync subagent scan uses: the subagent rows
+    // already exist from importSession, so this only adds the missing
+    // per-call events.
+    for (const session of acceptedSessions) {
+      const paths = session._subagentEventPaths || [];
+      session._subagentEventPaths = null;
+      for (const sp of paths) {
+        try {
+          const subData = await parseSubagentFile(sp);
+          if (!subData) continue;
+          dbModule.db.transaction(() =>
+            importSubagentFromJsonl(
+              dbModule,
+              session.sessionId,
+              `${session.sessionId}-main`,
+              subData
+            )
+          )();
+        } catch {
+          counters.errors++;
+        }
+      }
+    }
+
     // Snapshot each session's transcript into the dashboard's data dir so the
     // Conversation tab survives Claude Code's cleanupPeriodDays pruning. Done
     // outside the DB transaction since it's filesystem I/O.
-    for (const session of acceptedSessions) {
-      if (session._sourceJsonlPath) {
-        snapshotTranscript(session._sourceJsonlPath, session.sessionId);
+    // A machine history sync skips this (`snapshots: false`): the machine
+    // mirror is managed (archived to the snapshot store / Google Drive) by
+    // mirror storage, and a plain copy of a whole history would double its
+    // size on disk.
+    if (options.snapshots !== false) {
+      for (const session of acceptedSessions) {
+        if (session._sourceJsonlPath) {
+          snapshotTranscript(session._sourceJsonlPath, session.sessionId);
+        }
       }
     }
 

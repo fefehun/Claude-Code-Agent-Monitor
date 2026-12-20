@@ -111,6 +111,12 @@ standby and take over when it closes. The status bar shows the agent state;
 install result. Without VS Code (servers, tmux, CI) run the same agent as
 `ccam-agent` from a repository checkout: `ccam-agent --server <url> --token-file <file>`.
 
+The agent reconnects on its own: after a dashboard restart (also when a reverse
+proxy keeps the old socket open — the agent drops a connection the dashboard
+has not pinged for 75 s), with a backoff of at most 30 s. Only one agent per
+Claude `projects/` folder is active; its lock is refreshed every 10 s even while
+reconnecting, so other windows stay in standby instead of taking the machine over.
+
 When the dashboard has machines, the **Monitor Control Center** shows a
 **Machine** picker (All machines, Dashboard host, or one machine; remembered
 per VS Code profile) that scopes its stats and recent sessions, and each recent

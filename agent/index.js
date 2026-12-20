@@ -30,6 +30,23 @@ const DRAIN_IDLE_MAX_MS = 5000;
 /** Idle rounds (no byte accepted) before a drain gives up; the periodic pump keeps going. */
 const DRAIN_MAX_IDLE_ROUNDS = 120;
 const LOCK_STALE_MS = 30_000;
+/**
+ * The machine lock is refreshed on its own timer, connected or not: tying it
+ * to the upload loop (which only runs while online) let it go stale during a
+ * reconnect, so a second window's agent took the machine over and the two
+ * kept replacing each other on the dashboard.
+ */
+const LOCK_HEARTBEAT_MS = 10_000;
+/**
+ * The dashboard pings every 30 s. A connection that stays silent longer than
+ * this is treated as dead: a reverse proxy may keep the agent's side of the
+ * socket open after the dashboard restarted, and without this check the agent
+ * believed it was online forever and never reconnected.
+ */
+const SERVER_SILENCE_MS = 75_000;
+const SILENCE_CHECK_MS = 15_000;
+/** After the dashboard replaced this connection with a newer one for the same machine. */
+const REPLACED_RETRY_MS = 60_000;
 
 function agentVersion() {
   try {
@@ -214,7 +231,26 @@ class CcamAgent extends EventEmitter {
       this._setState("error", "agent token is not set");
       return;
     }
+    this._startLockHeartbeat();
     this._connectWhenLocked();
+  }
+
+  _startLockHeartbeat() {
+    if (this.lockTimer) return;
+    this.lockTimer = setInterval(() => {
+      if (this.stopped || !this.lock.held) return;
+      if (this.lock.tryAcquire()) return;
+      // Another agent for this Claude home holds a fresh lock: step aside.
+      this._setState("standby", "another CCAM agent is running for this Claude home");
+      if (this.ws) {
+        try {
+          this.ws.close(1000, "standby");
+        } catch {
+          /* ignore */
+        }
+      }
+    }, LOCK_HEARTBEAT_MS);
+    this.lockTimer.unref?.();
   }
 
   _connectWhenLocked() {
@@ -284,7 +320,17 @@ class CcamAgent extends EventEmitter {
         capabilities: this.capabilities,
       });
     });
-    ws.on("message", (raw) => this._onMessage(raw));
+    this.lastHeard = Date.now();
+    ws.on("ping", () => {
+      this.lastHeard = Date.now();
+    });
+    ws.on("pong", () => {
+      this.lastHeard = Date.now();
+    });
+    ws.on("message", (raw) => {
+      this.lastHeard = Date.now();
+      this._onMessage(raw);
+    });
     ws.on("close", (code, reasonBuf) => {
       const reason = reasonBuf ? reasonBuf.toString() : "";
       this.ws = null;
@@ -302,11 +348,22 @@ class CcamAgent extends EventEmitter {
               ? "the dashboard knows this machine id with a different credential"
               : "the dashboard's machine registry is full";
         this._setState(code === 4003 ? "revoked" : "error", reason);
-        this._later(() => this._connect(), 5 * 60_000);
+        this._later(() => this._connectWhenLocked(), 5 * 60_000);
         return;
       }
       if (this.state === "unauthorized") {
-        this._later(() => this._connect(), 60_000);
+        this._later(() => this._connectWhenLocked(), 60_000);
+        return;
+      }
+      if (code === 4005) {
+        // A newer connection took this machine over (another agent with the
+        // same identity). Back off instead of taking it straight back.
+        this._setState("offline", "replaced by a newer agent connection");
+        this._later(() => this._connectWhenLocked(), REPLACED_RETRY_MS);
+        return;
+      }
+      if (this.state === "standby") {
+        this._later(() => this._connectWhenLocked(), 10_000);
         return;
       }
       this._scheduleReconnect(
@@ -325,7 +382,7 @@ class CcamAgent extends EventEmitter {
     this._setState("offline", reason);
     const delay = this.backoffMs;
     this.backoffMs = Math.min(this.backoffMs * 2, 30_000);
-    this._later(() => this._connect(), delay);
+    this._later(() => this._connectWhenLocked(), delay);
   }
 
   _send(msg) {
@@ -502,8 +559,24 @@ class CcamAgent extends EventEmitter {
     pump.unref?.();
     const census = setInterval(() => this._census(), CENSUS_INTERVAL_MS);
     census.unref?.();
-    this.loops = [pump, census];
+    const silence = setInterval(() => this._checkServerSilence(), SILENCE_CHECK_MS);
+    silence.unref?.();
+    this.loops = [pump, census, silence];
     this._census();
+  }
+
+  /** Drop a connection the dashboard has been silent on for too long (see SERVER_SILENCE_MS). */
+  _checkServerSilence(now = Date.now()) {
+    const ws = this.ws;
+    if (!ws || ws.readyState !== WebSocket.OPEN) return false;
+    if (now - (this.lastHeard || 0) <= SERVER_SILENCE_MS) return false;
+    this.lastError = "no message or ping from the dashboard; reconnecting";
+    try {
+      ws.terminate();
+    } catch {
+      /* close follows */
+    }
+    return true;
   }
 
   _stopLoops() {
@@ -529,6 +602,8 @@ class CcamAgent extends EventEmitter {
 
   stop() {
     this.stopped = true;
+    if (this.lockTimer) clearInterval(this.lockTimer);
+    this.lockTimer = null;
     this._stopLoops();
     for (const t of this.timers) clearTimeout(t);
     this.timers = [];

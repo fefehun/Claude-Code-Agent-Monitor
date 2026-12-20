@@ -484,8 +484,19 @@ function validHello(msg) {
   };
 }
 
-function onConnection(ws) {
+/** One log line per agent connection change, so dropped machines can be diagnosed. */
+function logAgent(text) {
+  console.log(`[agent-hub] ${text}`);
+}
+
+function label(hello, id) {
+  return `${(hello && hello.hostname) || "?"} (${String(id || "?").slice(0, 8)})`;
+}
+
+function onConnection(ws, req) {
   let machineId = null;
+  const remote =
+    (req && (req.headers["x-forwarded-for"] || req.socket?.remoteAddress)) || "unknown";
   const helloTimer = setTimeout(() => {
     if (!machineId) ws.close(4001, "hello expected");
   }, HELLO_TIMEOUT_MS);
@@ -515,20 +526,24 @@ function onConnection(ws) {
     }
     const row = ensureMachineRow(hello.id, hello);
     if (!row) {
+      logAgent(`refused ${label(hello, hello.id)} from ${remote}: machine registry is full`);
       ws.close(4008, "machine registry is full");
       return;
     }
     if (row.revoked) {
+      logAgent(`refused ${label(hello, hello.id)} from ${remote}: machine revoked`);
       ws.close(4003, "machine revoked");
       return;
     }
     if (!verifyMachineSecret(row, hello.secret)) {
+      logAgent(`refused ${label(hello, hello.id)} from ${remote}: machine credential mismatch`);
       ws.close(4006, "machine credential mismatch");
       return;
     }
     clearTimeout(helloTimer);
     const previous = connections.get(hello.id);
     if (previous && previous.ws !== ws) {
+      logAgent(`${label(hello, hello.id)} replaced by a newer connection from ${remote}`);
       failInflight(previous.ws, "machine agent reconnected");
       try {
         previous.ws.close(4005, "replaced by a newer agent connection");
@@ -549,6 +564,7 @@ function onConnection(ws) {
       hello.id
     );
     connections.set(hello.id, { ws, hello, connectedAt: Date.now(), census: null });
+    logAgent(`${label(hello, hello.id)} connected from ${remote}`);
     const fresh = stmts.get.get(hello.id);
     send(ws, {
       type: "hello.ack",
@@ -558,12 +574,17 @@ function onConnection(ws) {
     announce(hello.id);
   });
 
-  ws.on("close", () => {
+  ws.on("close", (code, reasonBuf) => {
     clearTimeout(helloTimer);
     if (!machineId) return;
     const conn = connections.get(machineId);
     failInflight(ws, "machine agent disconnected");
     if (conn && conn.ws === ws) {
+      const reason = reasonBuf && reasonBuf.length ? ` ${reasonBuf.toString()}` : "";
+      const minutes = Math.round((Date.now() - conn.connectedAt) / 60000);
+      logAgent(
+        `${label(conn.hello, machineId)} disconnected (code ${code}${reason}) after ${minutes} min`
+      );
       connections.delete(machineId);
       stmts.seen.run(new Date().toISOString(), machineId);
       announce(machineId);
@@ -591,12 +612,22 @@ function initAgentHub(baseUrl = "", hooksBridge = null) {
   wss = new WebSocketServer({ noServer: true, maxPayload: MAX_PAYLOAD });
   wss.on("connection", onConnection);
   registerUpgradeRoute(`${baseUrl}/agent-ws`, (req, socket, head) => {
-    if (!isHostAllowed(req.headers.host)) return rejectUpgrade(socket, 403, "Forbidden");
+    const from = req.headers["x-forwarded-for"] || req.socket?.remoteAddress || "unknown";
+    if (!isHostAllowed(req.headers.host)) {
+      logAgent(`rejected an agent connection from ${from}: host not allowed`);
+      return rejectUpgrade(socket, 403, "Forbidden");
+    }
     const expected = getAgentToken();
-    if (!expected) return rejectUpgrade(socket, 503, "Service Unavailable");
+    if (!expected) {
+      logAgent(`rejected an agent connection from ${from}: DASHBOARD_AGENT_TOKEN is not set`);
+      return rejectUpgrade(socket, 503, "Service Unavailable");
+    }
     const auth = req.headers.authorization;
     const provided = typeof auth === "string" && auth.startsWith("Bearer ") ? auth.slice(7) : "";
-    if (!tokensMatch(provided, expected)) return rejectUpgrade(socket, 401, "Unauthorized");
+    if (!tokensMatch(provided, expected)) {
+      logAgent(`rejected an agent connection from ${from}: wrong agent token`);
+      return rejectUpgrade(socket, 401, "Unauthorized");
+    }
     wss.handleUpgrade(req, socket, head, (ws) => wss.emit("connection", ws, req));
   });
   const heartbeat = setInterval(() => {
