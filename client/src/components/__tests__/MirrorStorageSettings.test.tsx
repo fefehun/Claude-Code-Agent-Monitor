@@ -154,6 +154,8 @@ const SETTINGS: MirrorStorageSettings = {
   min_free_disk_gb: 20,
   db_backup_hours: 24,
   db_backup_retention_days: 30,
+  checkpoint_minutes: 60,
+  active_idle_hours: 6,
 };
 
 describe("MirrorStoragePolicy", () => {

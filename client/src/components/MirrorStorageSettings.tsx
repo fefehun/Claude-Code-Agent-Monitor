@@ -167,6 +167,7 @@ type Key = keyof MirrorStorageSettings;
 export const STORAGE_FIELDS: { key: Key; kind: "bool" | "num" | "action" }[] = [
   { key: "archive_enabled", kind: "bool" },
   { key: "archive_after_hours", kind: "num" },
+  { key: "active_idle_hours", kind: "num" },
   { key: "archive_retention_days", kind: "num" },
   { key: "mirror_retention_days", kind: "num" },
   { key: "machine_quota_gb", kind: "num" },
@@ -175,6 +176,7 @@ export const STORAGE_FIELDS: { key: Key; kind: "bool" | "num" | "action" }[] = [
   { key: "refetch_on_demand", kind: "bool" },
   { key: "max_file_mb", kind: "num" },
   { key: "sweep_minutes", kind: "num" },
+  { key: "checkpoint_minutes", kind: "num" },
   { key: "min_free_disk_gb", kind: "num" },
   { key: "db_backup_hours", kind: "num" },
   { key: "db_backup_retention_days", kind: "num" },
@@ -321,6 +323,13 @@ function StorageStatusPanel({
             {g.last_upload_at
               ? ` · ${t("machines.storage.lastUpload", { time: timeAgo(g.last_upload_at) })}`
               : ""}
+          </div>
+        )}
+        {g.enabled && (
+          <div className="text-gray-500 mt-0.5" data-testid="storage-checkpoint">
+            {status.last_checkpoint_at
+              ? t("machines.storage.lastCheckpoint", { time: timeAgo(status.last_checkpoint_at) })
+              : t("machines.storage.noCheckpoint")}
           </div>
         )}
         {g.enabled && g.last_error && (

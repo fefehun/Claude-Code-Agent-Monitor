@@ -669,6 +669,7 @@ flowchart LR
 | `DASHBOARD_MIRROR_SWEEP_MINUTES` | `60` | mirror 유지 관리 실행 간격의 기본값(분)입니다. |
 | `DASHBOARD_MIN_FREE_DISK_GB` | `20` | 대시보드가 항상 확보하는 여유 디스크 공간입니다. 이 값 아래로 내려가면 종료된 세션을 앞당겨 보관하고, 최후의 수단으로 머신 업로드를 일시 중지합니다(`0` = 끔). |
 | `DASHBOARD_DB_BACKUP_HOURS` / `DASHBOARD_DB_BACKUP_RETENTION_DAYS` | `24` / `30` | Google Drive로의 데이터베이스 백업 간격(시간)과 보존 기간(일)입니다(`0` = 끔 / 모두 유지). |
+| `DASHBOARD_MIRROR_CHECKPOINT_MINUTES` / `DASHBOARD_MIRROR_ACTIVE_IDLE_HOURS` | `60` / `6` | 실행 중인 세션: 새 바이트를 Google Drive에 체크포인트하는 간격(분)과, 기록이 없을 때 실행 중 세션을 보관하고 미러를 해제하기까지의 시간(시간)입니다(`0` = 끔 / 사용 안 함). |
 | `DASHBOARD_GDRIVE_RC_URL` | 미설정 | Google Drive 사이드카의 rclone 원격 제어 URL입니다. 설정하면 Drive 저장소 계층이 활성화됩니다. |
 | `DASHBOARD_GDRIVE_RC_USER` / `DASHBOARD_GDRIVE_RC_PASS_FILE` | `ccam` / 미설정 | rclone 원격 제어 API의 자격 증명입니다. |
 | `DASHBOARD_GDRIVE_MOUNT` | 미설정 | 보관 데이터를 읽기 위해 대시보드 내부에 Drive 폴더가 (읽기 전용으로) 마운트되는 위치입니다. |
@@ -1628,9 +1629,11 @@ Agent는 머신의 Claude Code `projects/` 파일(main Agent 및 Subagent 트랜
 
 **설정 → 머신**는 모든 머신을 Agent 상태, 실행 중인 프로세스 수, 권한과 함께 나열합니다. 원격 Agent Config 쓰기와 Run 실행에는 머신의 대시보드 토글과 Agent 자체의 opt-in(VS Code에서는 `agent.allowWrite` / `agent.allowRun`, `ccam-agent`에서는 `--allow-write` / `--allow-run`)이 모두 필요합니다. **Sync history**는 이전 세션을 업로드하고 가져오며, **Revoke**는 머신의 연결을 끊고, **Open in Editor link** 템플릿(예: `vscode://vscode-remote/ssh-remote+host{path}`)은 원격 세션 폴더를 엽니다. Agent Config와 Run 페이지에는 머신 선택기가 추가됩니다.
 
-**미러 저장소.** 대시보드의 사본은 캐시일 뿐 유일한 사본이 아니며, 머신의 원본은 읽기만 합니다. `archive_after_hours`(기본값 24)가 지나면 종료된 세션은 트랜스크립트 스냅샷 저장소에 압축 보관되고 mirror는 해제되므로, Claude Code가 머신에서 오래된 트랜스크립트를 삭제한 후에도(`cleanupPeriodDays`) Conversation을 계속 읽을 수 있습니다. 보관을 사용하지 않으면 종료된 세션의 mirror는 `mirror_retention_days` 후 해제되며, 누군가 세션을 열 때 Agent에서 다시 가져옵니다. 머신별 할당량과 전체 할당량은 가장 오래된 종료 세션을 해제합니다(또는 업로드를 중지합니다). 모든 값은 **설정 → 머신 → 미러 저장소**에서 설정하며(서버 전체 설정, 머신별 재정의, "지금 미러 해제" 작업 제공), 기본값은 `DASHBOARD_MIRROR_*` / `DASHBOARD_AGENT_MAX_*` 환경 변수를 따릅니다. 활성 세션은 보관되거나 해제되지 않습니다.
+**미러 저장소.** 대시보드의 사본은 캐시일 뿐 유일한 사본이 아니며, 머신의 원본은 읽기만 합니다. `archive_after_hours`(기본값 24)가 지나면 종료된 세션은 트랜스크립트 스냅샷 저장소에 압축 보관되고 mirror는 해제되므로, Claude Code가 머신에서 오래된 트랜스크립트를 삭제한 후에도(`cleanupPeriodDays`) Conversation을 계속 읽을 수 있습니다. 보관을 사용하지 않으면 종료된 세션의 mirror는 `mirror_retention_days` 후 해제되며, 누군가 세션을 열 때 Agent에서 다시 가져옵니다. 머신별 할당량과 전체 할당량은 가장 오래된 종료 세션을 해제합니다(또는 업로드를 중지합니다). 모든 값은 **설정 → 머신 → 미러 저장소**에서 설정하며(서버 전체 설정, 머신별 재정의, "지금 미러 해제" 작업 제공), 기본값은 `DASHBOARD_MIRROR_*` / `DASHBOARD_AGENT_MAX_*` 환경 변수를 따릅니다. 기록 중인 세션은 보관되거나 해제되지 않으며, 유휴 상태의 실행 중 세션은 아래에서 설명합니다.
 
 **Google Drive 계층.** rclone 사이드카(`rclone mount` + 원격 제어 API, FUSE 권한을 가진 유일한 컨테이너)를 사용하면 보관 데이터는 이 호스트의 디스크 대신 Google Drive에 저장됩니다. `archive/<machine>/…`(압축된 세션), `db-backups/<date>/dashboard.db.gz`(`db_backup_hours`마다 생성되는 데이터베이스 백업), `backups/`(배포 백업)입니다. 보관 데이터는 API를 통해 업로드되며, 로컬 사본을 삭제하기 전에 크기와 MD5로 검증됩니다. Conversation은 용량이 제한된 rclone 캐시와 함께 읽기 전용 마운트를 통해 이를 읽습니다. 여유 디스크 하한(`min_free_disk_gb`, 기본값 20 GB)은 종료된 세션을 앞당겨 보관하고 업로드하며, 최후의 수단으로 머신 업로드를 일시 중지하여 이 호스트의 디스크가 가득 차지 않도록 합니다. Agent는 데이터를 유지하고 업로드를 재개하므로 아무것도 손실되지 않습니다. SQLite 데이터베이스는 로컬 디스크에 그대로 남습니다. 설정 페이지에는 Drive 연결 상태, 업로드 대기 중인 데이터, 여유 디스크 공간, 마지막 데이터베이스 백업이 표시됩니다.
+
+**장시간 실행 세션.** 며칠 또는 몇 주 동안 실행되는 세션도 보호됩니다. `checkpoint_minutes`(기본 60)분마다 마지막 체크포인트 이후 추가된 바이트만 검증된 gzip 조각으로 Drive의 `archive/<machine>/parts/<session>.jsonl/<offset>.jsonl.gz`에 업로드되며, 한 파일의 조각을 이어 붙이면 하나의 유효한 gzip이 됩니다(`cat *.jsonl.gz | gunzip`). `active_idle_hours`(기본 6, 여유 디스크 하한 아래에서는 15분) 동안 기록하지 않은 실행 중 세션은 종료된 세션처럼 보관 후 해제되므로, 로컬 미러에는 실제로 기록 중인 세션만 남습니다. 세션이 다시 기록하면 보관본이 스트리밍으로 복원되고(Drive에 있으면 Drive에서), 그동안 에이전트는 `RESTORING`으로 대기하며 아무것도 다시 업로드하지 않습니다. 보관은 미러 파일을 제자리에서 압축하므로 수 GB의 대화 기록도 디스크에 압축되지 않은 두 번째 사본이 필요 없습니다.
 
 > [!NOTE]
 > 최근 2일 이내에 수정된 세션은 자동으로 mirror됩니다(`agent.backfillDays` / `--backfill-days`). `agent.projects` / `--project`로 mirror를 선택한 프로젝트로 제한할 수 있으며, `agent.maxFileMb` / `--max-file-mb`(기본값 512 MB)를 초과하는 파일은 건너뜁니다. Claude home당 하나의 Agent만 실행되며, 추가 VS Code 창은 standby 상태로 대기합니다. 원격 실행은 실행 페이지 자체의 플래그만 허용하며(`bypassPermissions`는 절대 허용하지 않음), Agent 설정은 `.credentials.json`을 제공하지 않고, 해지된 머신은 복원될 때까지 목록에 남습니다.

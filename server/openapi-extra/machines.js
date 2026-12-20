@@ -220,7 +220,7 @@ const paths = {
       tags: ["Machines"],
       summary: "Update the mirror storage policy",
       description:
-        "Fields: archive_enabled, archive_after_hours, archive_retention_days, mirror_retention_days, machine_quota_gb, total_quota_gb, quota_action (evict|stop), refetch_on_demand, max_file_mb, sweep_minutes. `null` resets a field to its environment default.",
+        "Fields: archive_enabled, archive_after_hours, archive_retention_days, mirror_retention_days, machine_quota_gb, total_quota_gb, quota_action (evict|stop), refetch_on_demand, max_file_mb, sweep_minutes, min_free_disk_gb, db_backup_hours, db_backup_retention_days, checkpoint_minutes, active_idle_hours. `null` resets a field to its environment default.",
       operationId: "updateMirrorStorage",
       requestBody: {
         content: {

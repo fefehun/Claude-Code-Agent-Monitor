@@ -729,7 +729,9 @@
         "sweep_minutes": "维护间隔（分钟）",
         "min_free_disk_gb": "保留空闲磁盘（GB）",
         "db_backup_hours": "数据库备份间隔（小时）",
-        "db_backup_retention_days": "数据库备份保留（天）"
+        "db_backup_retention_days": "数据库备份保留（天）",
+        "active_idle_hours": "空闲的运行中会话释放时间(小时)",
+        "checkpoint_minutes": "Drive 检查点间隔(分钟)"
       },
       "hints": {
         "archive_enabled": "保留已关闭会话的压缩副本，即使 Claude Code 在机器上删除了原始文件，对话仍可阅读。",
@@ -744,7 +746,9 @@
         "sweep_minutes": "执行归档、保留和配额的频率。",
         "min_free_disk_gb": "低于此值时，已关闭的会话会提前归档并上传；最后手段是暂停机器上传（机器会保留其数据）。0 = 关闭。",
         "db_backup_hours": "数据库备份到 Google Drive 的频率。0 = 关闭。",
-        "db_backup_retention_days": "较旧的数据库备份会从 Google Drive 删除。0 = 全部保留。"
+        "db_backup_retention_days": "较旧的数据库备份会从 Google Drive 删除。0 = 全部保留。",
+        "active_idle_hours": "运行中的会话若在这么多小时内没有写入,会被归档(配置后上传到 Google Drive)并释放其镜像;再次写入时会自动恢复。0 = 从不。",
+        "checkpoint_minutes": "每隔多久把每个运行中会话的新增部分复制到 Google Drive,让长时间运行的会话也有保障。0 = 关闭。"
       },
       "drive": "Google Drive",
       "driveOff": "未配置",
@@ -764,7 +768,9 @@
       "lastDbBackup": "最后备份 {{time}}",
       "noDbBackup": "尚无备份",
       "backupDone": "数据库已备份到 Google Drive。",
-      "backupFailed": "数据库备份失败；请查看最后错误。"
+      "backupFailed": "数据库备份失败；请查看最后错误。",
+      "lastCheckpoint": "运行中会话的检查点:{{time}}",
+      "noCheckpoint": "运行中会话尚无检查点"
     }
   }
 }

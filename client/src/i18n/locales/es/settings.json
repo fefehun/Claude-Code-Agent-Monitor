@@ -729,7 +729,9 @@
         "sweep_minutes": "Mantenimiento cada (minutos)",
         "min_free_disk_gb": "Mantener disco libre (GB)",
         "db_backup_hours": "Copia de la base de datos cada (horas)",
-        "db_backup_retention_days": "Conservar copias de la base de datos (días)"
+        "db_backup_retention_days": "Conservar copias de la base de datos (días)",
+        "active_idle_hours": "Liberar sesiones en curso inactivas tras (horas)",
+        "checkpoint_minutes": "Punto de control en Drive cada (minutos)"
       },
       "hints": {
         "archive_enabled": "Conserva una copia comprimida de las sesiones cerradas para que las conversaciones sigan legibles después de que Claude Code borre los originales en la máquina.",
@@ -744,7 +746,9 @@
         "sweep_minutes": "Con qué frecuencia se aplican el archivado, la retención y las cuotas.",
         "min_free_disk_gb": "Por debajo de esto, las sesiones cerradas se archivan y suben antes, y como último recurso se pausan las subidas de las máquinas (las máquinas conservan sus datos). 0 = desactivado.",
         "db_backup_hours": "Frecuencia de la copia de la base de datos en Google Drive. 0 = desactivado.",
-        "db_backup_retention_days": "Las copias más antiguas se eliminan de Google Drive. 0 = conservar todas."
+        "db_backup_retention_days": "Las copias más antiguas se eliminan de Google Drive. 0 = conservar todas.",
+        "active_idle_hours": "Una sesión en curso que no ha escrito durante estas horas se archiva (en Google Drive si está configurado) y se libera su copia; cuando vuelve a escribir se restaura automáticamente. 0 = nunca.",
+        "checkpoint_minutes": "Cada cuánto se copia a Google Drive la parte nueva de cada sesión en curso, para que también las sesiones largas estén a salvo. 0 = desactivado."
       },
       "drive": "Google Drive",
       "driveOff": "No configurado",
@@ -764,7 +768,9 @@
       "lastDbBackup": "Última copia {{time}}",
       "noDbBackup": "Aún no hay copias",
       "backupDone": "Base de datos copiada en Google Drive.",
-      "backupFailed": "Falló la copia de la base de datos; revisa el último error."
+      "backupFailed": "Falló la copia de la base de datos; revisa el último error.",
+      "lastCheckpoint": "Sesiones en curso guardadas {{time}}",
+      "noCheckpoint": "Aún no hay punto de control de sesiones en curso"
     }
   }
 }

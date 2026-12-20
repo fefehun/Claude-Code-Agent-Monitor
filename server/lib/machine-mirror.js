@@ -201,17 +201,19 @@ function appendChunk(machineId, rel, offset, buf, { truncate = false } = {}) {
   }
   // A file freed by storage maintenance (archived or expired): the agent's
   // copy is unchanged, so report the old size instead of inviting a full
-  // re-upload. When the session resumed and grew, restore it from the archive
-  // (or, without one, ask for a fresh upload from the start).
+  // re-upload. When the session writes again, its archive is streamed back
+  // (from Drive when it lives there) while the agent waits with `RESTORING`;
+  // without an archive the agent is asked for a fresh upload from the start.
   if (size === 0 && !fs.existsSync(abs)) {
     const evicted = storage().evictedSize(machineId, normalized);
     if (evicted !== null) {
       if (offset !== evicted) return { ok: false, code: "OFFSET_MISMATCH", size: evicted };
-      const restored = storage().restoreFromArchive(machineId, normalized, abs, evicted);
+      const restore = storage().restoreFromArchive(machineId, normalized, abs, evicted);
+      if (restore.state === "restoring") return { ok: false, code: "RESTORING", size: evicted };
       storage().forgetEvicted(machineId, normalized);
-      if (restored === null) return { ok: false, code: "OFFSET_MISMATCH", size: 0 };
-      addUsage(machineId, restored);
-      size = restored;
+      if (restore.state !== "restored") return { ok: false, code: "OFFSET_MISMATCH", size: 0 };
+      addUsage(machineId, restore.size);
+      size = restore.size;
     }
   }
   if (!Number.isSafeInteger(offset) || offset !== size) {

@@ -25,7 +25,15 @@
  * uploads early and, as a last resort, pauses agent uploads (agents keep their
  * data and resume) so this host's disk never fills.
  *
- * Active sessions are never archived or evicted.
+ * Running sessions are protected as well. Every `checkpoint_minutes` only the
+ * bytes appended since the last checkpoint are uploaded to Drive as verified
+ * gzip parts (`archive/<machine>/parts/<file>/<offset>.jsonl.gz`; the parts of
+ * a file concatenate into one valid gzip), so Drive holds a recent copy of
+ * sessions that run for days or weeks. A running session whose transcript has
+ * not changed for `active_idle_hours` is archived and freed like a closed one;
+ * when it writes again its archive is streamed back before the agent's next
+ * bytes are appended (the agent waits meanwhile). A session that is writing is
+ * never archived or evicted.
  * @author Son Nguyen <hoangson091104@gmail.com>
  */
 
@@ -78,6 +86,18 @@ const FIELDS = {
     default: 30,
     min: 0,
   },
+  checkpoint_minutes: {
+    env: "DASHBOARD_MIRROR_CHECKPOINT_MINUTES",
+    type: "num",
+    default: 60,
+    min: 0,
+  },
+  active_idle_hours: {
+    env: "DASHBOARD_MIRROR_ACTIVE_IDLE_HOURS",
+    type: "num",
+    default: 6,
+    min: 0,
+  },
 };
 
 /** Settings a single machine may override (the rest are server-wide). */
@@ -89,12 +109,20 @@ const MACHINE_FIELDS = [
   "machine_quota_gb",
   "quota_action",
   "refetch_on_demand",
+  "active_idle_hours",
 ];
 
 db.exec(`
   CREATE TABLE IF NOT EXISTS mirror_storage_state (
     key TEXT PRIMARY KEY,
     value TEXT
+  );
+  CREATE TABLE IF NOT EXISTS mirror_drive_parts (
+    machine_id TEXT NOT NULL,
+    rel TEXT NOT NULL,
+    uploaded_bytes INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    PRIMARY KEY (machine_id, rel)
   );
   CREATE TABLE IF NOT EXISTS mirror_storage_settings (
     id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -459,61 +487,139 @@ async function uploadSessionArchive(machineId, sessionId) {
 }
 
 /**
- * Copy one session's mirror transcripts into the snapshot store and compress
- * them. Returns true when every transcript of the session is archived.
+ * Archive one session's mirror transcripts into the snapshot store. Plain
+ * transcripts are compressed straight out of the mirror (verified, then the
+ * mirror file is removed), so even a multi-GB transcript never needs a second
+ * plain copy on disk. Returns `{ complete, freed }`: `complete` is true when
+ * every transcript of the session is archived; `freed` counts mirror bytes
+ * already removed (and recorded in the evicted manifest).
  */
 async function archiveSession(machineId, sessionId, files) {
   const root = getTranscriptSnapshotDir();
   const projects = projectsRoot(machineId);
   let complete = true;
+  let freed = 0;
   for (const abs of files) {
     const rel = path.relative(projects, abs).split(path.sep).join("/");
     const archiveRel = archiveRelFor(rel);
-    if (!archiveRel) continue; // meta / workflow files: derived data is in the DB
-    const res = store.writeSnapshot({ root, sessionId, source: abs, relPath: archiveRel });
+    if (!archiveRel) continue; // workflow files: derived data is in the DB
     const target = path.join(root, archiveRel);
     if (!archiveRel.endsWith(".jsonl")) {
-      if (!fs.existsSync(target)) complete = false;
-      continue; // metadata stays plain
+      // Small metadata (.meta.json): a plain copy.
+      const res = store.writeSnapshot({ root, sessionId, source: abs, relPath: archiveRel });
+      if ((res.reason && res.reason.startsWith("error")) || !fs.existsSync(target)) {
+        complete = false;
+      }
+      continue;
     }
-    if (fs.existsSync(target)) {
-      const c = await store.compressSnapshotFile(target);
-      if (!c.ok && c.reason !== "not-a-file") complete = false;
-    } else if (!fs.existsSync(`${target}${store.GZ_SUFFIX}`)) {
-      complete = false;
-    }
-    if (res.reason && res.reason.startsWith("error")) complete = false;
+    const moved = await compressMirrorFile(machineId, rel, abs, target);
+    if (moved === null) complete = false;
+    else freed += moved;
   }
-  return complete;
+  return { complete, freed };
 }
 
 /**
- * A resumed session grew after its mirror file was freed: put the archived
- * bytes back so the agent can keep appending. Returns the restored size or
- * null when no matching archive exists.
+ * Compress one mirror transcript into `<target>.gz`. The size is recorded in
+ * the evicted manifest before the plain file can disappear, so an agent append
+ * racing the removal is answered from the manifest. When the agent appended
+ * during compression the mirror file stays and nothing changes. Returns the
+ * freed bytes, or null when the file could not be archived.
  */
-function restoreFromArchive(machineId, rel, abs, expectedSize) {
-  const archiveRel = archiveRelFor(rel);
-  if (!archiveRel) return null;
-  const base = path.join(getTranscriptSnapshotDir(), archiveRel);
+async function compressMirrorFile(machineId, rel, abs, target) {
+  const size = fileSize(abs);
+  if (!size) return null;
+  const gz = `${abs}${store.GZ_SUFFIX}`;
+  fs.rmSync(gz, { force: true }); // leftover of an interrupted pass
+  const manifest = readManifest(machineId);
+  manifest[rel] = size;
+  writeManifest(machineId, manifest);
+  let result;
   try {
-    let buf = null;
-    const remote = mountedArchiveFile(machineId, archiveRel);
-    if (fs.existsSync(base)) buf = fs.readFileSync(base);
-    else if (fs.existsSync(`${base}${store.GZ_SUFFIX}`)) {
-      buf = store.readCompressedSync(`${base}${store.GZ_SUFFIX}`, expectedSize + 1);
-    } else if (remote) {
-      buf = remote.endsWith(store.GZ_SUFFIX)
-        ? store.readCompressedSync(remote, expectedSize + 1)
-        : fs.readFileSync(remote);
-    }
-    if (!buf || buf.length !== expectedSize) return null;
-    fs.mkdirSync(path.dirname(abs), { recursive: true });
-    fs.writeFileSync(abs, buf);
-    return buf.length;
+    result = await store.compressSnapshotFile(abs);
   } catch {
+    result = { ok: false };
+  }
+  if (!result.ok || !result.plainRemoved) {
+    fs.rmSync(gz, { force: true });
+    if (fs.existsSync(abs)) forgetEvicted(machineId, rel);
     return null;
   }
+  try {
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.renameSync(gz, `${target}${store.GZ_SUFFIX}`);
+    fs.rmSync(target, { force: true }); // an older plain snapshot would win reads
+  } catch {
+    // The verified archive stays next to the mirror path; the restore and the
+    // reader find it there, and the next pass moves it.
+    return null;
+  }
+  return size;
+}
+
+const restoring = new Map();
+
+/** Where the archive of a freed mirror file is: mirror-side leftover, local snapshot or Drive. */
+function archiveSourceFor(machineId, archiveRel, abs) {
+  if (fs.existsSync(`${abs}${store.GZ_SUFFIX}`)) return `${abs}${store.GZ_SUFFIX}`;
+  const base = path.join(getTranscriptSnapshotDir(), archiveRel);
+  if (fs.existsSync(base)) return base;
+  if (fs.existsSync(`${base}${store.GZ_SUFFIX}`)) return `${base}${store.GZ_SUFFIX}`;
+  return mountedArchiveFile(machineId, archiveRel);
+}
+
+/**
+ * A freed session writes again: stream its archive back into the mirror
+ * (gunzip on the fly, bounded memory even for multi-GB transcripts, from the
+ * Drive mount when the archive is there). Returns `{ state: "restoring" }`
+ * while the copy runs (the agent retries), `{ state: "restored", size }` once
+ * the file is back, or `{ state: "missing" }` when no archive matches (the
+ * agent then re-uploads from the start).
+ */
+function restoreFromArchive(machineId, rel, abs, expectedSize) {
+  const key = `${machineId}:${rel}`;
+  const running = restoring.get(key);
+  if (running) {
+    if (!running.done) return { state: "restoring" };
+    restoring.delete(key);
+    return running.result;
+  }
+  const archiveRel = archiveRelFor(rel);
+  const source = archiveRel ? archiveSourceFor(machineId, archiveRel, abs) : null;
+  if (!source) return { state: "missing" };
+  const entry = { done: false, result: null };
+  restoring.set(key, entry);
+  const zlib = require("node:zlib");
+  const { pipeline } = require("node:stream/promises");
+  const tmp = `${abs}.restoring`;
+  entry.promise = (async () => {
+    fs.mkdirSync(path.dirname(abs), { recursive: true });
+    const streams = [fs.createReadStream(source)];
+    if (source.endsWith(store.GZ_SUFFIX)) streams.push(zlib.createGunzip());
+    streams.push(fs.createWriteStream(tmp));
+    await pipeline(...streams);
+    if (fileSize(tmp) !== expectedSize) throw new Error("archive size mismatch");
+    fs.renameSync(tmp, abs);
+    // The file is back: later appends see it directly.
+    forgetEvicted(machineId, rel);
+    resetMirrorUsage(machineId);
+    if (source === `${abs}${store.GZ_SUFFIX}`) fs.rmSync(source, { force: true });
+    entry.result = { state: "restored", size: expectedSize };
+  })()
+    .catch(() => {
+      fs.rmSync(tmp, { force: true });
+      entry.result = { state: "missing" };
+    })
+    .finally(() => {
+      entry.done = true;
+    });
+  return { state: "restoring" };
+}
+
+/** Test helper: wait for a running restore of a mirror file. */
+async function waitForRestore(machineId, rel) {
+  const entry = restoring.get(`${machineId}:${rel}`);
+  if (entry && entry.promise) await entry.promise;
 }
 
 // ── Sweep ─────────────────────────────────────────────────────────────────
@@ -525,6 +631,7 @@ function freeSessionMirror(machineId, files) {
   let freed = 0;
   for (const abs of files) {
     const size = fileSize(abs);
+    if (!fs.existsSync(abs)) continue;
     try {
       fs.unlinkSync(abs);
       freed += size;
@@ -555,27 +662,37 @@ function freeSessionMirror(machineId, files) {
   return freed;
 }
 
-/** Closed sessions of a machine with their mirror files and idle time. */
-function closedSessions(machineId, now = Date.now()) {
+/**
+ * Sessions of a machine whose mirror may be released, longest-idle first:
+ * closed sessions, plus — when `activeIdleMs` is given — running sessions
+ * whose transcript files have not changed for that long (hooks touch
+ * `updated_at` without new transcript bytes, so only file times count).
+ */
+function closedSessions(machineId, now = Date.now(), { activeIdleMs = null } = {}) {
   const rows = db
     .prepare(
       `SELECT id, status, ended_at, updated_at FROM sessions
-       WHERE machine_id = ? AND status <> 'active'`
+       WHERE machine_id = ? AND (status <> 'active' OR ? = 1)`
     )
-    .all(machineId);
+    .all(machineId, activeIdleMs !== null ? 1 : 0);
   const out = [];
   for (const row of rows) {
     const { main, files } = sessionMirrorFiles(machineId, row.id);
     if (!files.length) continue;
-    const lastTouch = Math.max(
-      Date.parse(row.ended_at || "") || 0,
-      Date.parse(row.updated_at || "") || 0,
-      ...files.map(mtimeMs)
-    );
+    const active = row.status === "active";
+    const lastTouch = active
+      ? Math.max(...files.map(mtimeMs))
+      : Math.max(
+          Date.parse(row.ended_at || "") || 0,
+          Date.parse(row.updated_at || "") || 0,
+          ...files.map(mtimeMs)
+        );
+    if (active && now - lastTouch < activeIdleMs) continue;
     out.push({
       id: row.id,
       main,
       files,
+      active,
       idleMs: now - lastTouch,
       bytes: files.reduce((n, f) => n + fileSize(f), 0),
     });
@@ -590,25 +707,155 @@ function machineIds() {
     .map((r) => r.id);
 }
 
-/** Free one closed session (archiving first when enabled). Returns bytes freed. */
+/**
+ * Free one session's mirror (archiving first when enabled). A running
+ * session is only released through the archive. Returns bytes freed.
+ */
 async function releaseSession(machineId, session, settings) {
+  if (session.active && !settings.archive_enabled) return 0;
   if (settings.archive_enabled) {
-    const ok = await archiveSession(machineId, session.id, session.files);
-    if (!ok) return 0; // never drop the only server copy on a failed archive
-    // With Drive, the mirror is freed only once Drive verifiably holds it.
-    if (gdrive.isEnabled() && !(await uploadSessionArchive(machineId, session.id))) return 0;
+    const { complete, freed } = await archiveSession(machineId, session.id, session.files);
+    if (freed > 0) resetMirrorUsage(machineId);
+    // Never drop the only server copy on a failed archive: what was archived
+    // stays archived, the rest of the mirror stays.
+    if (!complete) return freed;
+    // With Drive, the rest of the mirror is freed only once Drive verifiably
+    // holds the archive; the archived transcripts wait locally until then.
+    if (gdrive.isEnabled()) {
+      if (!(await uploadSessionArchive(machineId, session.id))) return freed;
+      await settleParts(machineId, session);
+    }
+    return freed + freeSessionMirror(machineId, session.files.filter(fs.existsSync));
   }
   return freeSessionMirror(machineId, session.files);
 }
 
-/** Upload local archives of closed machine sessions that are not on Drive yet. */
+function resetMirrorUsage(machineId) {
+  try {
+    require("./machine-mirror").resetUsage(machineId);
+  } catch {
+    /* ignore */
+  }
+}
+
+// ── Checkpoints of running sessions to Drive ──────────────────────────────
+
+const partsGet = db.prepare(
+  "SELECT uploaded_bytes FROM mirror_drive_parts WHERE machine_id = ? AND rel = ?"
+);
+const partsSet = db.prepare(
+  `INSERT INTO mirror_drive_parts (machine_id, rel, uploaded_bytes) VALUES (?, ?, ?)
+   ON CONFLICT(machine_id, rel) DO UPDATE SET uploaded_bytes = excluded.uploaded_bytes,
+     updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`
+);
+const partsDelete = db.prepare("DELETE FROM mirror_drive_parts WHERE machine_id = ? AND rel = ?");
+
+/** Drive folder holding the checkpoint parts of one archived transcript. */
+function remotePartsDir(machineId, archiveRel) {
+  return `archive/${machineId}/parts/${String(archiveRel).split(path.sep).join("/")}`;
+}
+
+function relOfMirror(machineId, abs) {
+  return path.relative(projectsRoot(machineId), abs).split(path.sep).join("/");
+}
+
+/**
+ * Upload the bytes of one running transcript appended since its last
+ * checkpoint as a verified gzip part. Returns the bytes covered (0 when there
+ * was nothing new or the upload failed — the next pass retries).
+ */
+async function checkpointFile(machineId, abs) {
+  const rel = relOfMirror(machineId, abs);
+  const archiveRel = archiveRelFor(rel);
+  if (!archiveRel || !archiveRel.endsWith(".jsonl")) return 0;
+  const end = fileSize(abs);
+  const row = partsGet.get(machineId, rel);
+  let from = row ? row.uploaded_bytes : 0;
+  const dir = remotePartsDir(machineId, archiveRel);
+  if (end < from) {
+    // The transcript was rewritten shorter: start its parts over.
+    await gdrive.purgeRemote(dir).catch(() => {});
+    from = 0;
+  }
+  if (end <= from) return 0;
+  const zlib = require("node:zlib");
+  const { pipeline } = require("node:stream/promises");
+  const staging = path.join(machineRoot(machineId), ".checkpoint");
+  fs.mkdirSync(staging, { recursive: true });
+  const tmp = path.join(staging, `${process.pid}-${Date.now()}.jsonl.gz`);
+  try {
+    await pipeline(
+      fs.createReadStream(abs, { start: from, end: end - 1 }),
+      zlib.createGzip({ level: 6 }),
+      fs.createWriteStream(tmp)
+    );
+    const name = `${String(from).padStart(15, "0")}.jsonl${store.GZ_SUFFIX}`;
+    if (!(await gdrive.uploadVerified(tmp, `${dir}/${name}`))) return 0;
+    partsSet.run(machineId, rel, end);
+    return end - from;
+  } catch {
+    return 0;
+  } finally {
+    fs.rmSync(tmp, { force: true });
+  }
+}
+
+/**
+ * Checkpoint every running session of every machine to Drive. Returns
+ * `{ files, bytes }` uploaded.
+ */
+async function runCheckpoints({ now = Date.now() } = {}) {
+  const out = { files: 0, bytes: 0 };
+  if (!gdrive.isEnabled()) return out;
+  for (const machineId of machineIds()) {
+    const s = getEffectiveSettings(machineId);
+    if (!(s.checkpoint_minutes > 0)) continue;
+    const rows = db
+      .prepare("SELECT id FROM sessions WHERE machine_id = ? AND status = 'active'")
+      .all(machineId);
+    for (const row of rows) {
+      for (const abs of sessionMirrorFiles(machineId, row.id).files) {
+        const bytes = await checkpointFile(machineId, abs);
+        if (bytes > 0) {
+          out.files++;
+          out.bytes += bytes;
+        }
+      }
+    }
+  }
+  setState("last_checkpoint_at", new Date(now).toISOString());
+  return out;
+}
+
+/**
+ * A session's full archive is verified on Drive: its checkpoint parts are
+ * redundant. A closed session forgets them; a running one (idle-archived)
+ * continues its parts from the archived size, so archive + later parts always
+ * cover the whole transcript.
+ */
+async function settleParts(machineId, session) {
+  for (const abs of session.files) {
+    const rel = relOfMirror(machineId, abs);
+    const archiveRel = archiveRelFor(rel);
+    if (!archiveRel || !archiveRel.endsWith(".jsonl")) continue;
+    if (!partsGet.get(machineId, rel) && !session.active) continue;
+    await gdrive.purgeRemote(remotePartsDir(machineId, archiveRel)).catch(() => {});
+    if (session.active) {
+      const size = evictedSize(machineId, rel);
+      if (size !== null) partsSet.run(machineId, rel, size);
+    } else {
+      partsDelete.run(machineId, rel);
+    }
+  }
+}
+
+/**
+ * Upload local archives of machine sessions that are not on Drive yet
+ * (closed ones, and idle running ones archived while Drive was unreachable).
+ */
 async function uploadPendingArchives() {
   if (!gdrive.isEnabled()) return 0;
-  const rows = db
-    .prepare(
-      "SELECT id, machine_id FROM sessions WHERE machine_id IS NOT NULL AND status <> 'active'"
-    )
-    .all();
+  const rows = db.prepare("SELECT id, machine_id FROM sessions WHERE machine_id IS NOT NULL").all();
   let uploaded = 0;
   for (const row of rows) {
     if (!localArchiveFiles(row.id).length) continue;
@@ -674,6 +921,17 @@ async function runDbBackup({ now = Date.now(), force = false } = {}) {
   }
 }
 
+/** Below the disk floor, running sessions quiet this long are archived early. */
+const PRESSURE_ACTIVE_IDLE_MS = 15 * 60_000;
+
+/** True when the server-wide checkpoint interval has passed. */
+function checkpointDue(now = Date.now()) {
+  const minutes = getGlobalSettings().checkpoint_minutes;
+  if (!(minutes > 0)) return false;
+  const last = Date.parse(getState("last_checkpoint_at") || "") || 0;
+  return now - last >= minutes * 60_000 - 30_000;
+}
+
 function mirrorBytes(machineId) {
   return walkFiles(projectsRoot(machineId)).reduce((n, f) => n + fileSize(f), 0);
 }
@@ -685,6 +943,8 @@ function mirrorBytes(machineId) {
 async function runSweep({ now = Date.now(), log = console } = {}) {
   const summary = {
     archived: 0,
+    idleArchived: 0,
+    checkpointed: 0,
     released: 0,
     freedBytes: 0,
     expiredArchives: 0,
@@ -692,6 +952,9 @@ async function runSweep({ now = Date.now(), log = console } = {}) {
     diskPressure: false,
   };
   if (gdrive.isEnabled()) summary.uploaded = await uploadPendingArchives();
+  if (gdrive.isEnabled() && checkpointDue(now)) {
+    summary.checkpointed = (await runCheckpoints({ now })).files;
+  }
   diskCache = { at: 0, value: null };
   // Below the free-disk floor every closed session is released early
   // (archived + verified on Drive first), oldest first.
@@ -699,17 +962,43 @@ async function runSweep({ now = Date.now(), log = console } = {}) {
   summary.diskPressure = pressure;
   for (const machineId of machineIds()) {
     const s = getEffectiveSettings(machineId);
-    for (const session of closedSessions(machineId, now)) {
+    // Running sessions qualify after `active_idle_hours` without writing, or
+    // after a short quiet period while the disk is under its floor. They are
+    // only ever released through the archive.
+    const activeIdleMs = !s.archive_enabled
+      ? null
+      : pressure
+        ? Math.min(
+            PRESSURE_ACTIVE_IDLE_MS,
+            s.active_idle_hours > 0 ? s.active_idle_hours * 3600_000 : Infinity
+          )
+        : s.active_idle_hours > 0
+          ? s.active_idle_hours * 3600_000
+          : null;
+    const candidates = closedSessions(machineId, now, { activeIdleMs });
+    // Closed sessions go first; idle running ones after them.
+    candidates.sort((a, b) => Number(a.active) - Number(b.active) || b.idleMs - a.idleMs);
+    for (const session of candidates) {
       const due =
+        session.active ||
         (pressure && belowDiskFloor()) ||
         (s.archive_enabled
           ? session.idleMs >= s.archive_after_hours * 3600_000
           : s.mirror_retention_days > 0 && session.idleMs >= s.mirror_retention_days * 86400_000);
       if (!due) continue;
+      if (
+        session.active &&
+        pressure &&
+        !belowDiskFloor() &&
+        session.idleMs < s.active_idle_hours * 3600_000
+      ) {
+        continue; // pressure relieved: idle running sessions wait for their normal time
+      }
       const freed = await releaseSession(machineId, session, s);
       if (freed > 0) {
         summary.freedBytes += freed;
-        if (s.archive_enabled) summary.archived++;
+        if (session.active) summary.idleArchived++;
+        else if (s.archive_enabled) summary.archived++;
         else summary.released++;
       }
     }
@@ -732,9 +1021,17 @@ async function runSweep({ now = Date.now(), log = console } = {}) {
     }
   }
   diskCache = { at: 0, value: null };
-  if (summary.archived || summary.released || summary.expiredArchives || summary.uploaded) {
+  if (
+    summary.archived ||
+    summary.idleArchived ||
+    summary.released ||
+    summary.expiredArchives ||
+    summary.uploaded ||
+    summary.checkpointed
+  ) {
     log.log?.(
-      `[mirror-storage] archived ${summary.archived}, released ${summary.released}, ` +
+      `[mirror-storage] archived ${summary.archived} closed + ${summary.idleArchived} idle running, ` +
+        `checkpointed ${summary.checkpointed} file(s), released ${summary.released}, ` +
         `expired ${summary.expiredArchives} archive(s), freed ${Math.round(summary.freedBytes / 1048576)} MB`
     );
   }
@@ -857,6 +1154,7 @@ async function storageStatus() {
     disk_pressure: belowDiskFloor(),
     pending_upload_bytes: pendingArchiveBytes(),
     last_db_backup_at: getState("last_db_backup_at"),
+    last_checkpoint_at: getState("last_checkpoint_at"),
     gdrive: await gdrive.status(),
   };
 }
@@ -886,11 +1184,23 @@ function startMirrorStorageSweep() {
       .ensureLayout()
       .catch((err) => console.warn(`[mirror-storage] Google Drive: ${err.message}`));
   }
+  let lastSweep = Date.now();
   const schedule = () => {
-    const minutes = getGlobalSettings().sweep_minutes;
+    const s = getGlobalSettings();
+    const minutes =
+      s.checkpoint_minutes > 0 ? Math.min(s.sweep_minutes, s.checkpoint_minutes) : s.sweep_minutes;
     timer = setTimeout(() => {
-      runSweep()
-        .catch((err) => console.warn(`[mirror-storage] sweep failed: ${err.message}`))
+      const now = Date.now();
+      const sweepDue = now - lastSweep >= getGlobalSettings().sweep_minutes * 60_000 - 30_000;
+      const work = sweepDue
+        ? runSweep({ now }).then(() => {
+            lastSweep = now;
+          })
+        : checkpointDue(now)
+          ? runCheckpoints({ now })
+          : Promise.resolve();
+      work
+        .catch((err) => console.warn(`[mirror-storage] maintenance failed: ${err.message}`))
         .finally(schedule);
     }, minutes * 60_000);
     timer.unref?.();
@@ -923,7 +1233,9 @@ module.exports = {
   purgeMachineMirror,
   requestSpace,
   restoreFromArchive,
+  runCheckpoints,
   runSweep,
+  waitForRestore,
   startMirrorStorageSweep,
   stopMirrorStorageSweep,
   updateGlobalSettings,

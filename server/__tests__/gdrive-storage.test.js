@@ -168,19 +168,23 @@ describe("Google Drive storage tier", () => {
     assert.ok(calls.includes("vfs/forget"), "mount directory cache refreshed after upload");
   });
 
-  it("restores a resumed session from the Drive archive", () => {
-    const res = mirror.appendChunk(MID, "-w/sess-drive-0001.jsonl", 8, Buffer.from('{"b":2}\n'));
+  it("restores a resumed session from the Drive archive", async () => {
+    const rel = "-w/sess-drive-0001.jsonl";
+    assert.equal(mirror.appendChunk(MID, rel, 8, Buffer.from('{"b":2}\n')).code, "RESTORING");
+    await storage.waitForRestore(MID, rel);
+    const res = mirror.appendChunk(MID, rel, 8, Buffer.from('{"b":2}\n'));
     assert.equal(res.ok, true);
     assert.equal(fs.readFileSync(res.abs, "utf8"), '{"a":1}\n{"b":2}\n');
   });
 
-  it("keeps every local copy when the upload cannot be verified", async () => {
+  it("keeps a verified local archive when the upload cannot be verified", async () => {
     corruptUploads = true;
     try {
       session("sess-drive-0002");
-      const main = upload("-w/sess-drive-0002.jsonl", '{"c":3}\n');
+      upload("-w/sess-drive-0002.jsonl", '{"c":3}\n');
       await storage.runSweep();
-      assert.ok(fs.existsSync(main), "mirror kept");
+      // The transcript was compressed (and verified) into the local archive,
+      // which stays until Drive verifiably holds it.
       assert.ok(fs.existsSync(path.join(DATA, "transcripts", "sess-drive-0002.jsonl.gz")));
       assert.ok(storage.storageStatus && (await storage.storageStatus()).pending_upload_bytes > 0);
     } finally {
@@ -188,6 +192,48 @@ describe("Google Drive storage tier", () => {
     }
     await storage.runSweep();
     assert.ok(fs.existsSync(path.join(DRIVE, "archive", MID, "sess-drive-0002.jsonl.gz")));
+  });
+
+  it("checkpoints running sessions to Drive and archives them when idle", async () => {
+    const zlib = require("node:zlib");
+    const id = "sess-run-0001";
+    const rel = `-w/${id}.jsonl`;
+    session(id);
+    db.prepare("UPDATE sessions SET status = 'active', ended_at = NULL WHERE id = ?").run(id);
+    const partsDir = path.join(DRIVE, "archive", MID, "parts", `${id}.jsonl`);
+    const main = mirror.appendChunk(MID, rel, 0, Buffer.from('{"r":1}\n'), { truncate: true }).abs;
+    const recent = new Date();
+    fs.utimesSync(main, recent, recent);
+
+    // First checkpoint: everything so far; second: only the new bytes.
+    assert.equal((await storage.runCheckpoints()).bytes, 8);
+    assert.equal(mirror.appendChunk(MID, rel, 8, Buffer.from('{"r":2}\n')).ok, true);
+    assert.equal((await storage.runCheckpoints()).bytes, 8);
+    assert.equal((await storage.runCheckpoints()).bytes, 0, "nothing new, nothing uploaded");
+    const parts = fs.readdirSync(partsDir).sort();
+    assert.deepEqual(parts, ["000000000000000.jsonl.gz", "000000000000008.jsonl.gz"]);
+    // The parts concatenate into one valid gzip of the whole transcript.
+    const joined = Buffer.concat(parts.map((n) => fs.readFileSync(path.join(partsDir, n))));
+    assert.equal(zlib.gunzipSync(joined).toString(), '{"r":1}\n{"r":2}\n');
+
+    // Idle for longer than active_idle_hours: archived to Drive, parts
+    // replaced by the full archive, mirror freed.
+    const old = new Date(Date.parse(OLD));
+    fs.utimesSync(main, old, old);
+    await storage.runSweep();
+    assert.equal(fs.existsSync(main), false, "idle running mirror freed");
+    const archived = path.join(DRIVE, "archive", MID, `${id}.jsonl.gz`);
+    assert.equal(zlib.gunzipSync(fs.readFileSync(archived)).toString(), '{"r":1}\n{"r":2}\n');
+    assert.equal(fs.existsSync(partsDir), false, "parts superseded by the archive");
+    assert.equal(fs.existsSync(path.join(DATA, "transcripts", `${id}.jsonl.gz`)), false);
+
+    // It writes again: streamed back from Drive, then the next checkpoint
+    // continues after the archived bytes.
+    assert.equal(mirror.appendChunk(MID, rel, 16, Buffer.from('{"r":3}\n')).code, "RESTORING");
+    await storage.waitForRestore(MID, rel);
+    assert.equal(mirror.appendChunk(MID, rel, 16, Buffer.from('{"r":3}\n')).ok, true);
+    assert.equal((await storage.runCheckpoints()).bytes, 8);
+    assert.deepEqual(fs.readdirSync(partsDir), ["000000000000016.jsonl.gz"]);
   });
 
   it("pauses uploads below the free-disk floor instead of filling the disk", () => {

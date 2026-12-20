@@ -729,7 +729,9 @@
         "sweep_minutes": "Maintenance every (minutes)",
         "min_free_disk_gb": "Keep free disk (GB)",
         "db_backup_hours": "Database backup every (hours)",
-        "db_backup_retention_days": "Keep database backups (days)"
+        "db_backup_retention_days": "Keep database backups (days)",
+        "active_idle_hours": "Free idle running sessions after (hours)",
+        "checkpoint_minutes": "Drive checkpoint every (minutes)"
       },
       "hints": {
         "archive_enabled": "Keep a compressed copy of closed sessions, so conversations stay readable after Claude Code deletes the originals on the machine.",
@@ -744,7 +746,9 @@
         "sweep_minutes": "How often archiving, retention, and quotas are applied.",
         "min_free_disk_gb": "Below this, closed sessions are archived and uploaded early, and as a last resort machine uploads pause (machines keep their data). 0 = off.",
         "db_backup_hours": "How often the database is backed up to Google Drive. 0 = off.",
-        "db_backup_retention_days": "Older database backups are deleted from Google Drive. 0 = keep all."
+        "db_backup_retention_days": "Older database backups are deleted from Google Drive. 0 = keep all.",
+        "active_idle_hours": "A running session that has not written for this many hours is archived (to Google Drive when configured) and its mirror freed; when it writes again it is restored automatically. 0 = never.",
+        "checkpoint_minutes": "How often the new part of every running session is copied to Google Drive, so long-running sessions are safe too. 0 = off."
       },
       "drive": "Google Drive",
       "driveOff": "Not configured",
@@ -764,7 +768,9 @@
       "lastDbBackup": "Last backup {{time}}",
       "noDbBackup": "No backup yet",
       "backupDone": "Database backed up to Google Drive.",
-      "backupFailed": "Database backup failed; see the last error."
+      "backupFailed": "Database backup failed; see the last error.",
+      "lastCheckpoint": "Running sessions checkpointed {{time}}",
+      "noCheckpoint": "No checkpoint of running sessions yet"
     }
   }
 }

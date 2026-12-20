@@ -729,7 +729,9 @@
         "sweep_minutes": "Bảo trì mỗi (phút)",
         "min_free_disk_gb": "Giữ dung lượng trống (GB)",
         "db_backup_hours": "Sao lưu cơ sở dữ liệu mỗi (giờ)",
-        "db_backup_retention_days": "Giữ bản sao lưu cơ sở dữ liệu (ngày)"
+        "db_backup_retention_days": "Giữ bản sao lưu cơ sở dữ liệu (ngày)",
+        "active_idle_hours": "Giải phóng phiên đang chạy nhàn rỗi sau (giờ)",
+        "checkpoint_minutes": "Điểm lưu Drive mỗi (phút)"
       },
       "hints": {
         "archive_enabled": "Giữ bản nén của các phiên đã đóng để hội thoại vẫn đọc được sau khi Claude Code xóa bản gốc trên máy.",
@@ -744,7 +746,9 @@
         "sweep_minutes": "Tần suất áp dụng lưu trữ, thời hạn giữ và hạn mức.",
         "min_free_disk_gb": "Dưới mức này, các phiên đã đóng được lưu trữ và tải lên sớm, và cuối cùng việc tải lên từ các máy tạm dừng (các máy vẫn giữ dữ liệu). 0 = tắt.",
         "db_backup_hours": "Tần suất sao lưu cơ sở dữ liệu lên Google Drive. 0 = tắt.",
-        "db_backup_retention_days": "Các bản sao lưu cơ sở dữ liệu cũ hơn bị xóa khỏi Google Drive. 0 = giữ tất cả."
+        "db_backup_retention_days": "Các bản sao lưu cơ sở dữ liệu cũ hơn bị xóa khỏi Google Drive. 0 = giữ tất cả.",
+        "active_idle_hours": "Phiên đang chạy không ghi trong số giờ này sẽ được lưu trữ (lên Google Drive nếu đã cấu hình) và giải phóng bản sao; khi ghi lại, phiên được khôi phục tự động. 0 = không bao giờ.",
+        "checkpoint_minutes": "Tần suất sao chép phần mới của mọi phiên đang chạy lên Google Drive, để cả các phiên chạy dài cũng an toàn. 0 = tắt."
       },
       "drive": "Google Drive",
       "driveOff": "Chưa cấu hình",
@@ -764,7 +768,9 @@
       "lastDbBackup": "Lần sao lưu cuối {{time}}",
       "noDbBackup": "Chưa có bản sao lưu",
       "backupDone": "Đã sao lưu cơ sở dữ liệu lên Google Drive.",
-      "backupFailed": "Sao lưu cơ sở dữ liệu thất bại; xem lỗi gần nhất."
+      "backupFailed": "Sao lưu cơ sở dữ liệu thất bại; xem lỗi gần nhất.",
+      "lastCheckpoint": "Điểm lưu phiên đang chạy {{time}}",
+      "noCheckpoint": "Chưa có điểm lưu cho phiên đang chạy"
     }
   }
 }

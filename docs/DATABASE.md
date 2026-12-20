@@ -571,7 +571,7 @@ CREATE TABLE machines (
 );
 ```
 
-`storage_overrides` (JSON) holds per-machine mirror storage overrides; the server-wide policy is the single row of `mirror_storage_settings (id = 1, settings JSON, updated_at)`. Both are read by `server/lib/mirror-storage.js` on top of the `DASHBOARD_MIRROR_*` / `DASHBOARD_AGENT_MAX_*` environment defaults.
+`storage_overrides` (JSON) holds per-machine mirror storage overrides; the server-wide policy is the single row of `mirror_storage_settings (id = 1, settings JSON, updated_at)`. Both are read by `server/lib/mirror-storage.js` on top of the `DASHBOARD_MIRROR_*` / `DASHBOARD_AGENT_MAX_*` environment defaults. `mirror_drive_parts (machine_id, rel, uploaded_bytes, updated_at; PRIMARY KEY (machine_id, rel))` records how many bytes of each running mirror transcript are already checkpointed to Google Drive, so the next checkpoint uploads only what was appended since; `mirror_storage_state (key, value)` keeps `last_db_backup_at` and `last_checkpoint_at`.
 
 `sessions.machine_id` references it (only the machine whose hook created the session; indexed by `idx_sessions_machine`). Forgetting a machine clears `machine_id` on its sessions and keeps their data; a revoked machine cannot be forgotten (it stays as a tombstone so it cannot reconnect).
 

@@ -92,18 +92,72 @@ describe("archive and eviction", () => {
     assert.equal(res.size, 8);
   });
 
-  it("restores from the archive when a resumed session grows", () => {
-    const res = mirror.appendChunk(MID, "-w/sess-arch-0001.jsonl", 8, Buffer.from('{"b":2}\n'));
+  it("restores from the archive when a resumed session grows", async () => {
+    const rel = "-w/sess-arch-0001.jsonl";
+    // The archive is streamed back in the background; the agent waits meanwhile.
+    const wait = mirror.appendChunk(MID, rel, 8, Buffer.from('{"b":2}\n'));
+    assert.equal(wait.ok, false);
+    assert.equal(wait.code, "RESTORING");
+    assert.equal(wait.size, 8);
+    await storage.waitForRestore(MID, rel);
+    const res = mirror.appendChunk(MID, rel, 8, Buffer.from('{"b":2}\n'));
     assert.equal(res.ok, true);
     assert.equal(fs.readFileSync(res.abs, "utf8"), '{"a":1}\n{"b":2}\n');
     assert.equal(storage.evictedSize(MID, "-w/sess-arch-0001.jsonl"), null);
   });
 
-  it("never touches active sessions", async () => {
+  it("never touches running sessions that are still writing", async () => {
     session("sess-live-0001", "active");
     const main = upload("-w/sess-live-0001.jsonl", '{"l":1}\n');
+    const now = new Date();
+    fs.utimesSync(main, now, now);
     await storage.runSweep();
     assert.ok(fs.existsSync(main));
+  });
+
+  it("archives an idle running session and restores it when it writes again", async () => {
+    session("sess-idle-0001", "active");
+    const rel = "-w/sess-idle-0001.jsonl";
+    const main = upload(rel, '{"i":1}\n'); // last write long ago
+    await storage.runSweep();
+    assert.equal(fs.existsSync(main), false, "idle running mirror freed");
+    assert.ok(fs.existsSync(path.join(getTranscriptSnapshotDir(), "sess-idle-0001.jsonl.gz")));
+    assert.equal(storage.evictedSize(MID, rel), 8);
+    // The agent reconnects with an unchanged file: nothing to re-upload.
+    const same = mirror.appendChunk(MID, rel, 0, Buffer.from('{"i":1}\n'));
+    assert.equal(same.code, "OFFSET_MISMATCH");
+    assert.equal(same.size, 8);
+    // The session writes again: restored, then appended.
+    assert.equal(mirror.appendChunk(MID, rel, 8, Buffer.from('{"i":2}\n')).code, "RESTORING");
+    await storage.waitForRestore(MID, rel);
+    const res = mirror.appendChunk(MID, rel, 8, Buffer.from('{"i":2}\n'));
+    assert.equal(res.ok, true, JSON.stringify(res));
+    assert.equal(fs.readFileSync(main, "utf8"), '{"i":1}\n{"i":2}\n');
+  });
+
+  it("keeps idle running sessions when their idle limit is off", async () => {
+    storage.updateMachineOverrides(MID, { active_idle_hours: 0 });
+    try {
+      session("sess-idle-0002", "active");
+      const main = upload("-w/sess-idle-0002.jsonl", '{"k":1}\n');
+      await storage.runSweep();
+      assert.ok(fs.existsSync(main));
+    } finally {
+      storage.updateMachineOverrides(MID, { active_idle_hours: null });
+    }
+  });
+
+  it("asks for a fresh upload when the archive of a freed file is gone", async () => {
+    session("sess-lost-0001");
+    const rel = "-w/sess-lost-0001.jsonl";
+    upload(rel, '{"z":1}\n');
+    await storage.runSweep();
+    fs.rmSync(path.join(getTranscriptSnapshotDir(), "sess-lost-0001.jsonl.gz"));
+    const res = mirror.appendChunk(MID, rel, 8, Buffer.from('{"z":2}\n'));
+    assert.equal(res.ok, false);
+    assert.equal(res.code, "OFFSET_MISMATCH");
+    assert.equal(res.size, 0);
+    assert.equal(storage.evictedSize(MID, rel), null);
   });
 
   it("without the archive, frees after the retention and asks for a full re-upload", async () => {

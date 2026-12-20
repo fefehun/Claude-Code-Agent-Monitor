@@ -2403,6 +2403,10 @@ export interface MirrorStorageSettings {
   db_backup_hours: number;
   /** Days database backups are kept on Google Drive (0 = forever). */
   db_backup_retention_days: number;
+  /** Minutes between Drive checkpoints of running sessions' new bytes (0 = off). */
+  checkpoint_minutes: number;
+  /** Hours without writing after which a running session is archived and freed (0 = never). */
+  active_idle_hours: number;
 }
 
 /** Google Drive tier status (server/lib/gdrive.js). */
@@ -2425,6 +2429,8 @@ export interface MirrorStorageStatus {
   disk_pressure: boolean;
   pending_upload_bytes: number;
   last_db_backup_at: string | null;
+  /** Last pass that checkpointed running sessions to Drive. */
+  last_checkpoint_at?: string | null;
   gdrive: GDriveStatus;
 }
 
