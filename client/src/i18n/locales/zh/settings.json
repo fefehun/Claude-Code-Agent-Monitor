@@ -697,6 +697,49 @@
     "restore": "恢复",
     "forget": "移除",
     "forgetTitle": "移除此机器？",
-    "forgetMessage": "{{name}} 将从列表中移除，其 agent 会断开连接。它的会话仍保留在仪表盘中。"
+    "forgetMessage": "{{name}} 将从列表中移除，其 agent 会断开连接。它的会话仍保留在仪表盘中。",
+    "storage": {
+      "title": "镜像存储",
+      "description": "仪表盘会为每台机器的 Claude Code 转录保留一份工作副本（镜像）。它只是缓存：原始文件保留在各机器上，这里从不改动。已关闭的会话会被压缩归档并释放镜像；配额可防止磁盘被占满。",
+      "usage": "镜像 {{mirror}} · 归档 {{archive}}",
+      "runNow": "立即运行维护",
+      "saved": "已保存。",
+      "sweepDone": "维护完成：归档 {{archived}} 个，无归档释放 {{released}} 个，共释放 {{freed}}。",
+      "machineTitle": "此机器的存储",
+      "overrideHint": "保持字段为默认即可使用所显示的全局值。",
+      "inherit": "全局（{{value}}）",
+      "on": "开",
+      "off": "关",
+      "action_evict": "释放最旧的已关闭会话",
+      "action_stop": "停止上传",
+      "purge": "立即释放镜像",
+      "purgeTitle": "释放此机器的镜像？",
+      "purgeMessage": "{{name}} 已关闭会话的镜像副本将从仪表盘中移除（启用归档时会先归档）。机器上的文件不会被改动。",
+      "purgeDone": "已释放 {{sessions}} 个会话，{{freed}}。",
+      "fields": {
+        "archive_enabled": "持久归档",
+        "archive_after_hours": "归档延迟（小时）",
+        "archive_retention_days": "归档保留（天）",
+        "mirror_retention_days": "无归档时镜像保留（天）",
+        "machine_quota_gb": "每台机器配额（GB）",
+        "total_quota_gb": "总配额（GB）",
+        "quota_action": "达到配额时",
+        "refetch_on_demand": "按需重新获取",
+        "max_file_mb": "最大文件（MB）",
+        "sweep_minutes": "维护间隔（分钟）"
+      },
+      "hints": {
+        "archive_enabled": "保留已关闭会话的压缩副本，即使 Claude Code 在机器上删除了原始文件，对话仍可阅读。",
+        "archive_after_hours": "已关闭的会话空闲达到此小时数后，从镜像移入归档（0 = 下一次维护时）。",
+        "archive_retention_days": "早于此天数的归档会被删除。0 = 永久保留。",
+        "mirror_retention_days": "仅在未启用归档时：已关闭会话的镜像在此天数后释放。0 = 永不。",
+        "machine_quota_gb": "单台机器的镜像上限。0 = 不限。",
+        "total_quota_gb": "所有机器合计的镜像上限。0 = 不限。",
+        "quota_action": "释放最旧的已关闭会话（可重新获取或从归档读取），或停止接收上传。",
+        "refetch_on_demand": "打开已释放且未归档的会话时，请求该机器的 Agent 重新上传（若在线）。",
+        "max_file_mb": "超过此大小的转录不会被镜像。",
+        "sweep_minutes": "执行归档、保留和配额的频率。"
+      }
+    }
   }
 }

@@ -81,9 +81,23 @@ class Uploader {
     }
   }
 
+  /**
+   * Upload a session's files now, from the start: the dashboard asked for it
+   * (e.g. it freed its copy and someone opened the session), so files already
+   * tracked are re-sent with `truncate` instead of resuming at the old offset.
+   */
   forceSession(sessionId) {
-    if (typeof sessionId === "string" && SEGMENT_RE.test(sessionId)) {
-      this.forcedSessions.add(sessionId);
+    if (typeof sessionId !== "string" || !SEGMENT_RE.test(sessionId)) return;
+    this.forcedSessions.add(sessionId);
+    this.resendSessions = this.resendSessions || new Set();
+    this.resendSessions.add(sessionId);
+    for (const f of this.files.values()) {
+      if (f.sessionId !== sessionId) continue;
+      f.offset = 0;
+      f.truncate = f.kind === "append";
+      f.sentMtime = 0;
+      f.sentSize = -1;
+      f.disabled = false;
     }
   }
 
@@ -113,13 +127,14 @@ class Uploader {
       return;
     }
     const base = path.basename(abs);
+    const resend = !!(this.resendSessions && this.resendSessions.has(sessionId));
     this.files.set(rel, {
       rel,
       abs,
       sessionId,
       kind: isAppendFile(base) ? "append" : "put",
       offset: 0,
-      truncate: false,
+      truncate: resend && isAppendFile(base),
       sentMtime: 0,
       sentSize: -1,
       disabled: false,

@@ -654,8 +654,16 @@ flowchart LR
 | `CCAM_DASHBOARD_URL` | localhost discovery | Destino remoto de hooks. Las URL que no usan loopback requieren HTTPS y un token de hooks. |
 | `CCAM_HOOK_TOKEN` / `CCAM_HOOK_TOKEN_FILE` | unset | Credencial del cliente de hooks enviada como `x-ccam-hook-token`. |
 | `DASHBOARD_AGENT_TOKEN` / `DASHBOARD_AGENT_TOKEN_FILE` | unset | Habilita el hub de agentes de máquina CCAM en `<base>/agent-ws` (solo cabecera Bearer). Si no está definido, las actualizaciones de conexión de los agentes reciben 503. |
-| `DASHBOARD_AGENT_MAX_FILE_MB` | `512` | Tamaño máximo replicado, en MiB, de un archivo de máquina. |
-| `DASHBOARD_AGENT_MAX_MACHINE_GB` | `50` | Cuota de réplica en GiB por máquina. |
+| `DASHBOARD_AGENT_MAX_FILE_MB` | `512` | Tamaño máximo predeterminado, en MiB, de un archivo de máquina replicado. |
+| `DASHBOARD_AGENT_MAX_MACHINE_GB` | `20` | Cuota de réplica predeterminada en GiB por máquina (`0` = ilimitada). |
+| `DASHBOARD_AGENT_MAX_TOTAL_GB` | `100` | Cuota de réplica predeterminada en GiB para todas las máquinas en conjunto (`0` = ilimitada). |
+| `DASHBOARD_MIRROR_ARCHIVE` | `1` | Valor predeterminado del archivo comprimido duradero de las sesiones de máquina cerradas. |
+| `DASHBOARD_MIRROR_ARCHIVE_AFTER_HOURS` | `24` | Horas de inactividad predeterminadas antes de que una sesión cerrada pase de la réplica al archivo. |
+| `DASHBOARD_MIRROR_ARCHIVE_RETENTION_DAYS` | `0` | Retención predeterminada del archivo en días (`0` = para siempre). |
+| `DASHBOARD_MIRROR_RETENTION_DAYS` | `7` | Días predeterminados que se conserva la réplica de una sesión cerrada cuando el archivo está desactivado (`0` = nunca se libera). |
+| `DASHBOARD_MIRROR_QUOTA_ACTION` | `evict` | Acción predeterminada al alcanzar una cuota: `evict` (expulsar las sesiones cerradas más antiguas) o `stop` (detener las subidas). |
+| `DASHBOARD_MIRROR_REFETCH` | `1` | Valor predeterminado para volver a obtener del agente una sesión liberada y no archivada cuando se abre. |
+| `DASHBOARD_MIRROR_SWEEP_MINUTES` | `60` | Minutos predeterminados entre pasadas de mantenimiento de la réplica. |
 | `DASHBOARD_AGENT_MAX_MACHINES` | `200` | Número máximo de máquinas registradas. |
 | `CCAM_STATE_DIR` | `~/.ccam/machines` | Dónde guarda una máquina monitorizada su id de máquina CCAM, su secreto y el bloqueo del agente. |
 | `CCAM_AGENT_TOKEN` / `CCAM_AGENT_TOKEN_FILE` | unset | Credencial de `ccam-agent` (el `DASHBOARD_AGENT_TOKEN` del panel). |
@@ -1603,6 +1611,8 @@ El agente replica los archivos `projects/` de Claude Code de la máquina (transc
 3. **Cada máquina sin VS Code:** `node scripts/install-hooks.js --claude --dashboard-url https://monitor.example.com --hook-token-file /path/to/hook-token` y `ccam-agent --server https://monitor.example.com --token-file /path/to/agent-token` (por ejemplo, como servicio).
 
 **Configuración → Máquinas** muestra cada máquina con el estado de su agente, el número de procesos activos y sus permisos. Las escrituras remotas de Configuración del agente y los lanzamientos de Ejecutar requieren tanto el interruptor de la máquina en el panel como la aceptación explícita del propio agente (`agent.allowWrite` / `agent.allowRun` en VS Code, `--allow-write` / `--allow-run` para `ccam-agent`). **Sincronizar historial** sube e importa las sesiones antiguas, **Revocar** desconecta una máquina y una plantilla de **Enlace Abrir en el editor** (por ejemplo `vscode://vscode-remote/ssh-remote+host{path}`) abre las carpetas de sesiones remotas. Las páginas Configuración del agente y Ejecutar incorporan un selector de máquina.
+
+**Almacenamiento de réplicas.** La copia del panel es una caché, nunca la única copia: los originales de las máquinas solo se leen. Tras `archive_after_hours` (24 por defecto), una sesión cerrada se archiva comprimida en el almacén de instantáneas de transcripciones y su réplica se libera, de modo que la Conversación sigue siendo legible incluso después de que Claude Code elimine las transcripciones antiguas en la máquina (`cleanupPeriodDays`). Sin el archivo, la réplica de una sesión cerrada se libera tras `mirror_retention_days` y se vuelve a obtener del agente cuando alguien la abre. Las cuotas por máquina y totales liberan las sesiones cerradas más antiguas (o detienen las subidas). Todos los valores se definen en **Configuración → Máquinas → Almacenamiento de réplicas** (para todo el servidor, con valores específicos por máquina y una acción "Liberar réplica ahora"), con las variables de entorno `DASHBOARD_MIRROR_*` / `DASHBOARD_AGENT_MAX_*` como valores predeterminados. Las sesiones activas nunca se archivan ni se liberan.
 
 > [!NOTE]
 > Las sesiones modificadas en los últimos dos días se replican automáticamente (`agent.backfillDays` / `--backfill-days`); limita la réplica a proyectos seleccionados con `agent.projects` / `--project`, y se omiten los archivos que superen `agent.maxFileMb` / `--max-file-mb` (512 MB por defecto). Se ejecuta un agente por cada home de Claude; las ventanas adicionales de VS Code quedan en espera. Las ejecuciones remotas solo aceptan los flags propios de la página Ejecutar (nunca `bypassPermissions`), la configuración del agente nunca entrega `.credentials.json` y una máquina revocada sigue en la lista hasta que se restaura.

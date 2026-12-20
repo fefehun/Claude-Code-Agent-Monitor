@@ -757,7 +757,12 @@ router.get("/:id/transcripts", async (req, res) => {
   const dbAgents = stmts.listAgentsBySession.all(req.params.id) || [];
 
   // Main session transcript (live, else the durable import-time snapshot)
-  const mainPath = resolveSessionTranscriptPath(session, req.params.id, "main", null);
+  const mainPath = await resolveSessionTranscriptPathWithRefetch(
+    session,
+    req.params.id,
+    "main",
+    null
+  );
   if (mainPath && fs.existsSync(mainPath)) {
     // Main agent database ID format: <sessionId>-main
     const mainDbAgent = dbAgents.find((a) => a.type === "main");
@@ -1034,6 +1039,40 @@ function scopeTranscriptPath(p, session) {
   if (!session.machine_id) return inMirrors ? null : p;
   if (inMirrors) return isUnderDir(p, path.join(getMachinesDir(), session.machine_id)) ? p : null;
   return isUnderDir(p, getTranscriptSnapshotDir()) ? p : null;
+}
+
+/**
+ * A machine session whose server copy was freed (storage retention) and was
+ * not archived: ask its CCAM agent to upload it again, when the policy allows
+ * and the agent is online. Waits up to 60 s; never throws.
+ */
+async function refetchMachineTranscript(session) {
+  if (!session.machine_id) return false;
+  try {
+    const storage = require("../lib/mirror-storage");
+    if (!storage.getEffectiveSettings(session.machine_id).refetch_on_demand) return false;
+    const agentHub = require("../lib/agent-hub");
+    if (!agentHub.isOnline(session.machine_id)) return false;
+    await agentHub.rpc(
+      session.machine_id,
+      "sync.session",
+      { session_id: session.id },
+      {
+        timeoutMs: 60_000,
+      }
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Resolve the transcript, re-fetching a freed machine copy when needed. */
+async function resolveSessionTranscriptPathWithRefetch(session, sessionId, agentId, runId) {
+  const found = resolveSessionTranscriptPath(session, sessionId, agentId, runId);
+  if (found || !session.machine_id) return found;
+  if (!(await refetchMachineTranscript(session))) return null;
+  return resolveSessionTranscriptPath(session, sessionId, agentId, runId);
 }
 
 /** Resolve only the exact transcript selected by the reader/image request. */
@@ -1679,8 +1718,14 @@ router.get("/:id/transcript", async (req, res) => {
   // Determine the JSONL file path to read. Prefer the live file under
   // ~/.claude/projects, then fall back to the dashboard's durable snapshot —
   // the live file is gone once Claude Code prunes it under cleanupPeriodDays
-  // (default 30 days), but the snapshot taken at import time survives.
-  const jsonlPath = resolveSessionTranscriptPath(session, req.params.id, agentId, runId);
+  // (default 30 days), but the snapshot taken at import time survives. A
+  // machine session freed by storage retention is re-fetched from its agent.
+  const jsonlPath = await resolveSessionTranscriptPathWithRefetch(
+    session,
+    req.params.id,
+    agentId,
+    runId
+  );
 
   if (!jsonlPath || !fs.existsSync(jsonlPath)) {
     return res.json({ messages: [], total: 0, has_more: false, last_line: 0, first_line: 0 });

@@ -657,8 +657,16 @@ flowchart LR
 | `CCAM_DASHBOARD_URL` | localhost 发现 | 远程 Hook 目标。非 loopback URL 需要 HTTPS 和 Hook Token。 |
 | `CCAM_HOOK_TOKEN` / `CCAM_HOOK_TOKEN_FILE` | 未设置 | Hook 客户端作为 `x-ccam-hook-token` 发送的凭据。 |
 | `DASHBOARD_AGENT_TOKEN` / `DASHBOARD_AGENT_TOKEN_FILE` | 未设置 | 在 `<base>/agent-ws` 启用 CCAM 机器 Agent 中枢（仅接受 Bearer 请求头）。未设置时，Agent 升级请求一律返回 503。 |
-| `DASHBOARD_AGENT_MAX_FILE_MB` | `512` | 单个机器文件的最大镜像大小（MiB）。 |
-| `DASHBOARD_AGENT_MAX_MACHINE_GB` | `50` | 每台机器的镜像配额（GiB）。 |
+| `DASHBOARD_AGENT_MAX_FILE_MB` | `512` | 可镜像的单个机器文件的默认最大大小（MiB）。 |
+| `DASHBOARD_AGENT_MAX_MACHINE_GB` | `20` | 每台机器的默认镜像配额（GiB，`0` = 不限）。 |
+| `DASHBOARD_AGENT_MAX_TOTAL_GB` | `100` | 所有机器合计的默认镜像配额（GiB，`0` = 不限）。 |
+| `DASHBOARD_MIRROR_ARCHIVE` | `1` | 已关闭机器会话的持久压缩归档的默认开关。 |
+| `DASHBOARD_MIRROR_ARCHIVE_AFTER_HOURS` | `24` | 已关闭会话从镜像移入归档前的默认空闲小时数。 |
+| `DASHBOARD_MIRROR_ARCHIVE_RETENTION_DAYS` | `0` | 默认归档保留天数（`0` = 永久）。 |
+| `DASHBOARD_MIRROR_RETENTION_DAYS` | `7` | 归档关闭时已关闭会话镜像的默认保留天数（`0` = 永不释放）。 |
+| `DASHBOARD_MIRROR_QUOTA_ACTION` | `evict` | 达到配额时的默认操作：`evict`（释放最旧的已关闭会话）或 `stop`（停止上传）。 |
+| `DASHBOARD_MIRROR_REFETCH` | `1` | 打开已释放且未归档的会话时，是否从其 Agent 重新获取的默认开关。 |
+| `DASHBOARD_MIRROR_SWEEP_MINUTES` | `60` | 镜像维护的默认间隔（分钟）。 |
 | `DASHBOARD_AGENT_MAX_MACHINES` | `200` | 已注册机器的最大数量。 |
 | `CCAM_STATE_DIR` | `~/.ccam/machines` | 被监控机器保存 CCAM 机器 ID、密钥和 Agent 锁的位置。 |
 | `CCAM_AGENT_TOKEN` / `CCAM_AGENT_TOKEN_FILE` | 未设置 | `ccam-agent` 凭据（即仪表盘的 `DASHBOARD_AGENT_TOKEN`）。 |
@@ -1616,6 +1624,8 @@ Agent 以经过偏移量校验的追加方式，将该机器的 Claude Code `pro
 3. **没有 VS Code 的每台机器：** `node scripts/install-hooks.js --claude --dashboard-url https://monitor.example.com --hook-token-file /path/to/hook-token` 和 `ccam-agent --server https://monitor.example.com --token-file /path/to/agent-token`（例如作为服务运行）。
 
 **设置 → 机器** 列出每台机器及其 Agent 状态、存活进程数和权限。远程 Agent 配置写入和运行启动需要同时开启该机器在仪表盘上的开关和 Agent 自身的选择加入（VS Code 中为 `agent.allowWrite` / `agent.allowRun`，`ccam-agent` 为 `--allow-write` / `--allow-run`）。**同步历史** 会上传并导入较早的会话，**吊销** 会断开机器连接，而 **在编辑器中打开的链接** 模板（例如 `vscode://vscode-remote/ssh-remote+host{path}`）可打开远程会话文件夹。Agent 配置和运行页面会新增机器选择器。
+
+**镜像存储。** 仪表盘中的副本只是缓存，绝非唯一副本：各机器上的原始文件只会被读取。已关闭的会话在 `archive_after_hours`（默认 24）后会被压缩归档到 Transcript 快照存储中，并释放其镜像，因此即使 Claude Code 删除了机器上的旧 Transcript（`cleanupPeriodDays`），对话仍可阅读。未启用归档时，已关闭会话的镜像会在 `mirror_retention_days` 后释放，并在有人打开该会话时从 Agent 重新获取。每台机器配额和总配额会释放最旧的已关闭会话（或停止上传）。所有值都在 **设置 → 机器 → 镜像存储** 中设置（全局生效，支持按机器覆盖，并提供“立即释放镜像”操作），默认取自 `DASHBOARD_MIRROR_*` / `DASHBOARD_AGENT_MAX_*` 环境变量。活跃会话绝不会被归档或释放。
 
 > [!NOTE]
 > 最近两天内修改过的会话会自动镜像（`agent.backfillDays` / `--backfill-days`）；可用 `agent.projects` / `--project` 将镜像限制到所选项目，超过 `agent.maxFileMb` / `--max-file-mb`（默认 512 MB）的文件会被跳过。每个 Claude 主目录只运行一个 Agent；其他 VS Code 窗口处于待命状态。远程运行只接受运行页面自身的参数（绝不接受 `bypassPermissions`），Agent 配置从不提供 `.credentials.json`，已吊销的机器会一直保留在列表中，直到被恢复。

@@ -697,6 +697,49 @@
     "restore": "Khôi phục",
     "forget": "Xóa khỏi danh sách",
     "forgetTitle": "Xóa máy này?",
-    "forgetMessage": "{{name}} sẽ bị xóa khỏi danh sách và agent của nó bị ngắt kết nối. Các phiên của nó vẫn được giữ trong bảng điều khiển."
+    "forgetMessage": "{{name}} sẽ bị xóa khỏi danh sách và agent của nó bị ngắt kết nối. Các phiên của nó vẫn được giữ trong bảng điều khiển.",
+    "storage": {
+      "title": "Lưu trữ bản sao",
+      "description": "Bảng điều khiển giữ một bản sao làm việc (bản sao) bản ghi Claude Code của từng máy. Đây chỉ là bộ nhớ đệm: bản gốc vẫn ở trên các máy và không bao giờ bị thay đổi ở đây. Các phiên đã đóng được nén lưu trữ và bản sao của chúng được giải phóng; hạn mức giúp ổ đĩa không bị đầy.",
+      "usage": "Bản sao {{mirror}} · Lưu trữ {{archive}}",
+      "runNow": "Chạy bảo trì ngay",
+      "saved": "Đã lưu.",
+      "sweepDone": "Bảo trì xong: lưu trữ {{archived}}, giải phóng không lưu trữ {{released}}, đã giải phóng {{freed}}.",
+      "machineTitle": "Lưu trữ của máy này",
+      "overrideHint": "Để trường ở mặc định để dùng giá trị toàn máy chủ được hiển thị.",
+      "inherit": "Toàn máy chủ ({{value}})",
+      "on": "Bật",
+      "off": "Tắt",
+      "action_evict": "Giải phóng các phiên đã đóng cũ nhất",
+      "action_stop": "Dừng tải lên",
+      "purge": "Giải phóng bản sao ngay",
+      "purgeTitle": "Giải phóng bản sao của máy này?",
+      "purgeMessage": "Các bản sao của những phiên đã đóng của {{name}} sẽ bị xóa khỏi bảng điều khiển (được lưu trữ trước nếu bật lưu trữ). Các tệp trên máy không bị thay đổi.",
+      "purgeDone": "Đã giải phóng {{sessions}} phiên, {{freed}}.",
+      "fields": {
+        "archive_enabled": "Lưu trữ lâu dài",
+        "archive_after_hours": "Lưu trữ sau (giờ)",
+        "archive_retention_days": "Giữ lưu trữ (ngày)",
+        "mirror_retention_days": "Không lưu trữ: giữ bản sao (ngày)",
+        "machine_quota_gb": "Hạn mức mỗi máy (GB)",
+        "total_quota_gb": "Tổng hạn mức (GB)",
+        "quota_action": "Khi chạm hạn mức",
+        "refetch_on_demand": "Lấy lại khi cần",
+        "max_file_mb": "Tệp lớn nhất (MB)",
+        "sweep_minutes": "Bảo trì mỗi (phút)"
+      },
+      "hints": {
+        "archive_enabled": "Giữ bản nén của các phiên đã đóng để hội thoại vẫn đọc được sau khi Claude Code xóa bản gốc trên máy.",
+        "archive_after_hours": "Phiên đã đóng chuyển từ bản sao vào lưu trữ sau số giờ nhàn rỗi này (0 = ở lần bảo trì kế tiếp).",
+        "archive_retention_days": "Lưu trữ cũ hơn số ngày này bị xóa. 0 = giữ mãi mãi.",
+        "mirror_retention_days": "Chỉ khi không lưu trữ: bản sao của phiên đã đóng được giải phóng sau số ngày này. 0 = không bao giờ.",
+        "machine_quota_gb": "Giới hạn bản sao cho một máy. 0 = không giới hạn.",
+        "total_quota_gb": "Giới hạn bản sao cho tất cả các máy. 0 = không giới hạn.",
+        "quota_action": "Giải phóng các phiên đã đóng cũ nhất (có thể lấy lại hoặc đọc từ lưu trữ), hoặc ngừng nhận tải lên.",
+        "refetch_on_demand": "Mở một phiên đã giải phóng và chưa lưu trữ sẽ yêu cầu agent của máy tải lên lại (nếu đang trực tuyến).",
+        "max_file_mb": "Bản ghi lớn hơn mức này không được sao chép.",
+        "sweep_minutes": "Tần suất áp dụng lưu trữ, thời hạn giữ và hạn mức."
+      }
+    }
   }
 }

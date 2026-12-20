@@ -697,6 +697,49 @@
     "restore": "복원",
     "forget": "목록에서 제거",
     "forgetTitle": "이 머신을 제거할까요?",
-    "forgetMessage": "{{name}}이(가) 목록에서 제거되고 agent 연결이 끊어집니다. 세션은 대시보드에 그대로 남습니다."
+    "forgetMessage": "{{name}}이(가) 목록에서 제거되고 agent 연결이 끊어집니다. 세션은 대시보드에 그대로 남습니다.",
+    "storage": {
+      "title": "미러 저장소",
+      "description": "대시보드는 각 머신의 Claude Code 기록 작업 사본(미러)을 보관합니다. 이는 캐시일 뿐이며 원본은 각 머신에 남아 있고 여기서 절대 변경되지 않습니다. 종료된 세션은 압축 보관되고 미러는 해제되며, 할당량이 디스크가 가득 차는 것을 막습니다.",
+      "usage": "미러 {{mirror}} · 보관 {{archive}}",
+      "runNow": "지금 유지 관리 실행",
+      "saved": "저장되었습니다.",
+      "sweepDone": "유지 관리 완료: 보관 {{archived}}개, 보관 없이 해제 {{released}}개, {{freed}} 해제.",
+      "machineTitle": "이 머신의 저장소",
+      "overrideHint": "필드를 기본값으로 두면 표시된 서버 전체 값을 사용합니다.",
+      "inherit": "서버 전체 ({{value}})",
+      "on": "켜짐",
+      "off": "꺼짐",
+      "action_evict": "가장 오래된 종료 세션 해제",
+      "action_stop": "업로드 중지",
+      "purge": "지금 미러 해제",
+      "purgeTitle": "이 머신의 미러를 해제할까요?",
+      "purgeMessage": "{{name}}의 종료된 세션 미러 사본이 대시보드에서 제거됩니다(보관이 켜져 있으면 먼저 보관). 머신의 파일은 변경되지 않습니다.",
+      "purgeDone": "세션 {{sessions}}개, {{freed}} 해제.",
+      "fields": {
+        "archive_enabled": "영구 보관",
+        "archive_after_hours": "보관 시점(시간)",
+        "archive_retention_days": "보관 유지(일)",
+        "mirror_retention_days": "보관 없을 때 미러 유지(일)",
+        "machine_quota_gb": "머신당 할당량(GB)",
+        "total_quota_gb": "전체 할당량(GB)",
+        "quota_action": "할당량 도달 시",
+        "refetch_on_demand": "필요 시 다시 가져오기",
+        "max_file_mb": "최대 파일(MB)",
+        "sweep_minutes": "유지 관리 간격(분)"
+      },
+      "hints": {
+        "archive_enabled": "종료된 세션의 압축 사본을 보관하여 Claude Code가 머신에서 원본을 삭제한 뒤에도 대화를 읽을 수 있게 합니다.",
+        "archive_after_hours": "종료된 세션이 이 시간 동안 유휴 상태이면 미러에서 보관으로 이동합니다(0 = 다음 실행 시).",
+        "archive_retention_days": "이 일수보다 오래된 보관은 삭제됩니다. 0 = 영구 보관.",
+        "mirror_retention_days": "보관이 꺼져 있을 때만: 종료된 세션의 미러가 이 일수 후 해제됩니다. 0 = 해제 안 함.",
+        "machine_quota_gb": "머신 하나의 미러 한도입니다. 0 = 무제한.",
+        "total_quota_gb": "모든 머신 합계의 미러 한도입니다. 0 = 무제한.",
+        "quota_action": "가장 오래된 종료 세션을 해제하거나(다시 가져오거나 보관에서 읽을 수 있음) 업로드를 중지합니다.",
+        "refetch_on_demand": "해제되고 보관되지 않은 세션을 열면 해당 머신의 Agent에게 다시 업로드를 요청합니다(온라인인 경우).",
+        "max_file_mb": "이보다 큰 기록은 미러링하지 않습니다.",
+        "sweep_minutes": "보관, 유지 기간, 할당량을 적용하는 주기입니다."
+      }
+    }
   }
 }

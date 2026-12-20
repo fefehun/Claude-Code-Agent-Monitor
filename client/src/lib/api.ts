@@ -855,6 +855,8 @@ import type {
   WorkflowRunDetail,
   Machine,
   MachinePatch,
+  MirrorStorageResponse,
+  MirrorStorageSettings,
 } from "./types";
 export type { Machine, MachinePatch } from "./types";
 
@@ -2744,6 +2746,26 @@ export const api = {
     /** DELETE /api/machines/:id - forget a machine (its sessions are kept). */
     remove: (id: string) =>
       request<{ ok: boolean }>(`/machines/${encodeURIComponent(id)}`, { method: "DELETE" }),
+    /** GET /api/machines/storage - mirror storage policy and per-machine usage. */
+    storage: () => request<MirrorStorageResponse>("/machines/storage"),
+    /** PUT /api/machines/storage - save the global policy (`null` resets a field). */
+    updateStorage: (patch: Partial<Record<keyof MirrorStorageSettings, unknown>>) =>
+      request<{ settings: MirrorStorageSettings }>("/machines/storage", {
+        method: "PUT",
+        body: JSON.stringify(patch),
+      }),
+    /** POST /api/machines/storage/sweep - run archive / retention / quota maintenance now. */
+    sweep: () =>
+      request<{ ok: boolean; archived: number; released: number; freedBytes: number }>(
+        "/machines/storage/sweep",
+        { method: "POST" }
+      ),
+    /** POST /api/machines/:id/purge-mirror - free every closed session's mirror now. */
+    purgeMirror: (id: string) =>
+      request<{ ok: boolean; sessions: number; freedBytes: number }>(
+        `/machines/${encodeURIComponent(id)}/purge-mirror`,
+        { method: "POST" }
+      ),
     /** POST /api/machines/:id/sync - upload and import the machine's older history. */
     sync: (id: string, days?: number) =>
       request<{ ok: boolean; state: string }>(`/machines/${encodeURIComponent(id)}/sync`, {

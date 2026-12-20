@@ -697,6 +697,49 @@
     "restore": "Restaurar",
     "forget": "Olvidar",
     "forgetTitle": "¿Olvidar esta máquina?",
-    "forgetMessage": "{{name}} se quita de la lista y su agente se desconecta. Sus sesiones permanecen en el panel."
+    "forgetMessage": "{{name}} se quita de la lista y su agente se desconecta. Sus sesiones permanecen en el panel.",
+    "storage": {
+      "title": "Almacenamiento de réplicas",
+      "description": "El panel conserva una copia de trabajo (réplica) de las transcripciones de Claude Code de cada máquina. Es una caché: los originales siguen en las máquinas y aquí nunca se modifican. Las sesiones cerradas se archivan comprimidas y se libera su réplica; las cuotas evitan que el disco se llene.",
+      "usage": "Réplica {{mirror}} · Archivo {{archive}}",
+      "runNow": "Ejecutar mantenimiento ahora",
+      "saved": "Guardado.",
+      "sweepDone": "Mantenimiento terminado: {{archived}} archivadas, {{released}} liberadas sin archivo, {{freed}} liberados.",
+      "machineTitle": "Almacenamiento de esta máquina",
+      "overrideHint": "Deja un campo en su valor predeterminado para usar el valor global mostrado.",
+      "inherit": "Global ({{value}})",
+      "on": "Activado",
+      "off": "Desactivado",
+      "action_evict": "Liberar las sesiones cerradas más antiguas",
+      "action_stop": "Detener las subidas",
+      "purge": "Liberar réplica ahora",
+      "purgeTitle": "¿Liberar la réplica de esta máquina?",
+      "purgeMessage": "Las copias réplica de las sesiones cerradas de {{name}} se eliminan del panel (se archivan antes si el archivo está activado). Los archivos de la máquina no se modifican.",
+      "purgeDone": "Liberadas {{sessions}} sesión(es), {{freed}}.",
+      "fields": {
+        "archive_enabled": "Archivo duradero",
+        "archive_after_hours": "Archivar tras (horas)",
+        "archive_retention_days": "Conservar archivo (días)",
+        "mirror_retention_days": "Sin archivo: conservar réplica (días)",
+        "machine_quota_gb": "Cuota por máquina (GB)",
+        "total_quota_gb": "Cuota total (GB)",
+        "quota_action": "Al alcanzar la cuota",
+        "refetch_on_demand": "Volver a obtener bajo demanda",
+        "max_file_mb": "Archivo más grande (MB)",
+        "sweep_minutes": "Mantenimiento cada (minutos)"
+      },
+      "hints": {
+        "archive_enabled": "Conserva una copia comprimida de las sesiones cerradas para que las conversaciones sigan legibles después de que Claude Code borre los originales en la máquina.",
+        "archive_after_hours": "Una sesión cerrada pasa de la réplica al archivo tras estas horas de inactividad (0 = en la siguiente pasada).",
+        "archive_retention_days": "Los archivos más antiguos se eliminan. 0 = conservar siempre.",
+        "mirror_retention_days": "Solo sin archivo: la réplica de una sesión cerrada se libera tras estos días. 0 = nunca.",
+        "machine_quota_gb": "Límite de réplica de una máquina. 0 = sin límite.",
+        "total_quota_gb": "Límite de réplica de todas las máquinas juntas. 0 = sin límite.",
+        "quota_action": "Liberar las sesiones cerradas más antiguas (se pueden volver a obtener o leer del archivo) o dejar de aceptar subidas.",
+        "refetch_on_demand": "Abrir una sesión liberada y no archivada pide al agente de la máquina que la suba de nuevo (si está en línea).",
+        "max_file_mb": "Las transcripciones mayores no se replican.",
+        "sweep_minutes": "Con qué frecuencia se aplican el archivado, la retención y las cuotas."
+      }
+    }
   }
 }

@@ -267,6 +267,8 @@ function startServer(app, port) {
   // CCAM machine agents (outbound WebSocket from every monitored machine).
   // Disabled until DASHBOARD_AGENT_TOKEN is set; upgrades then answer 503.
   require("./lib/agent-hub").initAgentHub(baseUrl, hooksRouter.agentBridge);
+  // Archive / retention / quota maintenance of the machine mirrors.
+  require("./lib/mirror-storage").startMirrorStorageSweep();
 
   const isProduction = process.env.NODE_ENV === "production";
   if (isProduction) {
@@ -1576,6 +1578,7 @@ if (require.main === module) {
     // server open and stall the shutdown until the force-exit backstop fires.
     try {
       require("./lib/agent-hub").closeAgentHub();
+      require("./lib/mirror-storage").stopMirrorStorageSweep();
       require("./websocket").closeWebSocket();
     } catch {
       /* websocket may not be initialised */

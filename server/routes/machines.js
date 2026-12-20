@@ -14,6 +14,7 @@ const agentHub = require("../lib/agent-hub");
 const mirror = require("../lib/machine-mirror");
 const dbModule = require("../db");
 const { broadcast } = require("../websocket");
+const storage = require("../lib/mirror-storage");
 
 const router = Router();
 const syncing = new Map();
@@ -26,10 +27,61 @@ router.get("/", (_req, res) => {
   res.json({ machines: agentHub.listMachines() });
 });
 
+// ── Mirror storage policy (server-wide) ─────────────────────────────────────
+// GET  /api/machines/storage        policy, defaults, per-machine usage
+// PUT  /api/machines/storage        save global policy ({ key: value | null })
+// POST /api/machines/storage/sweep  run the archive / retention / quota pass now
+router.get("/storage", (_req, res) => {
+  const machines = agentHub.listMachines().map((m) => ({
+    id: m.id,
+    overrides: storage.machineOverrides(m.id),
+    effective: storage.getEffectiveSettings(m.id),
+    usage: storage.machineUsage(m.id),
+  }));
+  res.json({
+    settings: storage.getGlobalSettings(),
+    fields: Object.fromEntries(
+      Object.entries(storage.FIELDS).map(([key, spec]) => [
+        key,
+        { type: spec.type, env: spec.env, default: spec.default, values: spec.values || null },
+      ])
+    ),
+    machine_fields: storage.MACHINE_FIELDS,
+    machines,
+  });
+});
+
+router.put("/storage", (req, res) => {
+  try {
+    const settings = storage.updateGlobalSettings(req.body || {});
+    storage.startMirrorStorageSweep();
+    return res.json({ settings });
+  } catch (err) {
+    return res
+      .status(err.code === "EBADREQ" ? 400 : 500)
+      .json({ error: { code: err.code || "EINTERNAL", message: err.message } });
+  }
+});
+
+router.post("/storage/sweep", async (_req, res) => {
+  try {
+    return res.json({ ok: true, ...(await storage.runSweep()) });
+  } catch (err) {
+    return res.status(500).json({ error: { code: "EINTERNAL", message: err.message } });
+  }
+});
+
 router.get("/:id", (req, res) => {
   const row = agentHub.getMachine(req.params.id);
   if (!row) return notFound(res);
-  return res.json({ machine: { ...agentHub.publicMachine(row), syncing: syncing.has(row.id) } });
+  return res.json({
+    machine: { ...agentHub.publicMachine(row), syncing: syncing.has(row.id) },
+    storage: {
+      overrides: storage.machineOverrides(row.id),
+      effective: storage.getEffectiveSettings(row.id),
+      usage: storage.machineUsage(row.id),
+    },
+  });
 });
 
 router.patch("/:id", (req, res) => {
@@ -66,9 +118,28 @@ router.patch("/:id", (req, res) => {
       error: { code: "EBADREQ", message: "editor_url_template must be an http(s) or editor URL" },
     });
   }
+  if (!agentHub.getMachine(req.params.id)) return notFound(res);
+  let overrides;
+  if (body.storage !== undefined) {
+    if (!body.storage || typeof body.storage !== "object") {
+      return res
+        .status(400)
+        .json({ error: { code: "EBADREQ", message: "storage must be an object" } });
+    }
+    try {
+      overrides = storage.updateMachineOverrides(req.params.id, body.storage);
+    } catch (err) {
+      return res.status(400).json({ error: { code: err.code || "EBADREQ", message: err.message } });
+    }
+  }
   const updated = agentHub.updateMachine(req.params.id, patch);
   if (!updated) return notFound(res);
-  return res.json({ machine: updated });
+  return res.json({
+    machine: updated,
+    ...(overrides
+      ? { storage: { overrides, effective: storage.getEffectiveSettings(req.params.id) } }
+      : {}),
+  });
 });
 
 router.delete("/:id", (req, res) => {
@@ -183,6 +254,20 @@ router.post("/:id/sync", (req, res) => {
   })();
   syncing.set(row.id, job);
   return res.status(202).json({ ok: true, state: "uploading" });
+});
+
+/**
+ * POST /api/machines/:id/purge-mirror — free the mirror of every closed
+ * session of this machine now (archived first when the archive is on). The
+ * machine's own files are never touched.
+ */
+router.post("/:id/purge-mirror", async (req, res) => {
+  if (!agentHub.getMachine(req.params.id)) return notFound(res);
+  try {
+    return res.json({ ok: true, ...(await storage.purgeMachineMirror(req.params.id)) });
+  } catch (err) {
+    return res.status(500).json({ error: { code: "EINTERNAL", message: err.message } });
+  }
 });
 
 module.exports = router;

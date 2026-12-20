@@ -47,6 +47,8 @@
  *   changing assumptions here.
  * - `./ConfirmModal` — repository-local contract consumed by this module; review its exports before
  *   changing assumptions here.
+ * - `./MirrorStorageSettings` — repository-local contract consumed by this module; review its
+ *   exports before changing assumptions here.
  *
  * ## Package dependency edges
  * - `lucide-react` — external package boundary; keep usage within the installed version and the
@@ -147,7 +149,13 @@ import { CircleSlash, Download, Monitor, RefreshCw, RotateCcw, Save, Trash2 } fr
 import { api } from "../lib/api";
 import { eventBus } from "../lib/eventBus";
 import { timeAgo } from "../lib/format";
-import type { Machine, MachineRemovedPayload, MachineSyncPayload } from "../lib/types";
+import type {
+  Machine,
+  MachineRemovedPayload,
+  MachineSyncPayload,
+  MirrorStorageResponse,
+} from "../lib/types";
+import { MachineStorageBlock, MirrorStoragePolicy } from "./MirrorStorageSettings";
 import { Checkbox } from "./Checkbox";
 import { ConfirmModal } from "./ConfirmModal";
 
@@ -211,6 +219,14 @@ export function MachinesSettings() {
   const [error, setError] = useState<string | null>(null);
   const [confirmForget, setConfirmForget] = useState<Machine | null>(null);
   const [sync, setSync] = useState<Record<string, MachineSyncPayload>>({});
+  const [storage, setStorage] = useState<MirrorStorageResponse | null>(null);
+
+  const loadStorage = useCallback(() => {
+    Promise.resolve()
+      .then(() => api.machines.storage())
+      .then(setStorage)
+      .catch(() => undefined);
+  }, []);
 
   const load = useCallback(() => {
     Promise.resolve()
@@ -228,7 +244,8 @@ export function MachinesSettings() {
 
   useEffect(() => {
     load();
-  }, [load]);
+    loadStorage();
+  }, [load, loadStorage]);
 
   useEffect(
     () =>
@@ -295,6 +312,20 @@ export function MachinesSettings() {
           <li>{t("machines.setupCli")}</li>
         </ol>
       </div>
+
+      {storage && (
+        <MirrorStoragePolicy
+          settings={storage.settings}
+          totalUsage={storage.machines.reduce(
+            (sum, m) => ({
+              mirror_bytes: sum.mirror_bytes + (m.usage?.mirror_bytes || 0),
+              archive_bytes: sum.archive_bytes + (m.usage?.archive_bytes || 0),
+            }),
+            { mirror_bytes: 0, archive_bytes: 0 }
+          )}
+          onSaved={loadStorage}
+        />
+      )}
 
       {error && <p className="text-xs text-red-400 mb-3">{error}</p>}
       {loading ? (
@@ -417,6 +448,16 @@ export function MachinesSettings() {
                   machine={m}
                   onSave={(patch) => update(m.id, patch)}
                 />
+                {storage && (
+                  <MachineStorageBlock
+                    machineId={m.id}
+                    machineName={m.label || m.hostname || m.id}
+                    storage={storage.machines.find((x) => x.id === m.id)}
+                    global={storage.settings}
+                    machineFields={storage.machine_fields}
+                    onChanged={loadStorage}
+                  />
+                )}
               </div>
             );
           })}

@@ -697,6 +697,49 @@
     "restore": "Restore",
     "forget": "Forget",
     "forgetTitle": "Forget this machine?",
-    "forgetMessage": "{{name}} is removed from the list and its agent is disconnected. Its sessions stay in the dashboard."
+    "forgetMessage": "{{name}} is removed from the list and its agent is disconnected. Its sessions stay in the dashboard.",
+    "storage": {
+      "title": "Mirror storage",
+      "description": "The dashboard keeps a working copy (mirror) of each machine's Claude Code transcripts. It is a cache: the originals stay on the machines and are never touched here. Closed sessions are archived compressed and their mirror is freed; quotas keep the disk from filling up.",
+      "usage": "Mirror {{mirror}} · Archive {{archive}}",
+      "runNow": "Run maintenance now",
+      "saved": "Saved.",
+      "sweepDone": "Maintenance done: {{archived}} archived, {{released}} freed without archive, {{freed}} released.",
+      "machineTitle": "Storage for this machine",
+      "overrideHint": "Leave a field on its default to use the server-wide value shown.",
+      "inherit": "Server-wide ({{value}})",
+      "on": "On",
+      "off": "Off",
+      "action_evict": "Free the oldest closed sessions",
+      "action_stop": "Stop uploads",
+      "purge": "Free mirror now",
+      "purgeTitle": "Free this machine's mirror?",
+      "purgeMessage": "The mirror copies of {{name}}'s closed sessions are removed from the dashboard (archived first when the archive is on). Files on the machine are not touched.",
+      "purgeDone": "Freed {{sessions}} session(s), {{freed}}.",
+      "fields": {
+        "archive_enabled": "Durable archive",
+        "archive_after_hours": "Archive after (hours)",
+        "archive_retention_days": "Keep archive (days)",
+        "mirror_retention_days": "Without archive: keep mirror (days)",
+        "machine_quota_gb": "Quota per machine (GB)",
+        "total_quota_gb": "Total quota (GB)",
+        "quota_action": "At the quota",
+        "refetch_on_demand": "Re-fetch on demand",
+        "max_file_mb": "Largest file (MB)",
+        "sweep_minutes": "Maintenance every (minutes)"
+      },
+      "hints": {
+        "archive_enabled": "Keep a compressed copy of closed sessions, so conversations stay readable after Claude Code deletes the originals on the machine.",
+        "archive_after_hours": "A closed session moves from the mirror into the archive after this many idle hours (0 = at the next pass).",
+        "archive_retention_days": "Archives older than this are deleted. 0 = keep forever.",
+        "mirror_retention_days": "Only without the archive: a closed session's mirror is freed after this many days. 0 = never.",
+        "machine_quota_gb": "Mirror limit for one machine. 0 = unlimited.",
+        "total_quota_gb": "Mirror limit for all machines together. 0 = unlimited.",
+        "quota_action": "Free the oldest closed sessions (they can be re-fetched or read from the archive), or stop accepting uploads.",
+        "refetch_on_demand": "Opening a freed, unarchived session asks the machine's agent to upload it again (if it is online).",
+        "max_file_mb": "Transcripts larger than this are not mirrored.",
+        "sweep_minutes": "How often archiving, retention, and quotas are applied."
+      }
+    }
   }
 }

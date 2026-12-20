@@ -11792,6 +11792,69 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+  /api/machines/storage:
+    get:
+      tags:
+        - Machines
+      summary: Mirror storage policy and usage
+      description: Server-wide mirror storage policy (env defaults overlaid with saved settings), field metadata, the per-machine overridable subset, and per-machine overrides, effective policy, and usage (mirror and archive bytes).
+      operationId: getMirrorStorage
+      responses:
+        '200':
+          description: Policy and usage
+    put:
+      tags:
+        - Machines
+      summary: Update the mirror storage policy
+      description: 'Fields: archive_enabled, archive_after_hours, archive_retention_days, mirror_retention_days, machine_quota_gb, total_quota_gb, quota_action (evict|stop), refetch_on_demand, max_file_mb, sweep_minutes. `null` resets a field to its environment default.'
+      operationId: updateMirrorStorage
+      requestBody:
+        content:
+          application/json:
+            example:
+              archive_after_hours: 12
+              machine_quota_gb: 10
+      responses:
+        '200':
+          description: Saved policy
+        '400':
+          description: Unknown field or invalid value (code EBADREQ).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/machines/storage/sweep:
+    post:
+      tags:
+        - Machines
+      summary: Run mirror maintenance now
+      description: Archives due closed sessions, applies retention, expires archives, and enforces quotas. Never touches the machines' own files or active sessions.
+      operationId: sweepMirrorStorage
+      responses:
+        '200':
+          description: '{ ok, archived, released, freedBytes, expiredArchives }'
+  /api/machines/{id}/purge-mirror:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    post:
+      tags:
+        - Machines
+      summary: Free a machine's mirror now
+      description: Frees the mirror of every closed session of the machine (archived first when the archive is on). Freed, unarchived sessions are re-fetched on demand when refetch_on_demand is on.
+      operationId: purgeMachineMirror
+      responses:
+        '200':
+          description: '{ ok, sessions, freedBytes }'
+        '404':
+          description: Unknown machine (code ENOMACHINE).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /api/machines/{id}/sync:
     parameters:
       - name: id

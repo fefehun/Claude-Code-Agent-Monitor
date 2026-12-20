@@ -18,14 +18,45 @@ const SEGMENT_RE = /^[A-Za-z0-9._-]{1,200}$/;
 const ALLOWED_EXT = [".jsonl", ".json", ".js"];
 const MAX_DEPTH = 8;
 
-function maxFileBytes() {
-  const mb = Number(process.env.DASHBOARD_AGENT_MAX_FILE_MB);
-  return (Number.isFinite(mb) && mb > 0 ? mb : 512) * 1024 * 1024;
+// Storage policy lives in mirror-storage.js (env < global < per-machine);
+// required lazily to keep this module free of a load-order cycle.
+function storage() {
+  return require("./mirror-storage");
 }
 
-function machineQuotaBytes() {
-  const gb = Number(process.env.DASHBOARD_AGENT_MAX_MACHINE_GB);
-  return (Number.isFinite(gb) && gb > 0 ? gb : 50) * 1024 * 1024 * 1024;
+function maxFileBytes() {
+  return storage().getGlobalSettings().max_file_mb * 1024 * 1024;
+}
+
+/**
+ * Quota check for `incoming` new bytes. Returns null when the write fits, or
+ * the refusal code: `QUOTA_RETRY` when the policy evicts old sessions (space
+ * is being freed; the agent retries) or `QUOTA` when uploads simply stop.
+ */
+function quotaRefusal(machineId, incoming) {
+  const s = storage().getEffectiveSettings(machineId);
+  const GB = 1024 * 1024 * 1024;
+  const over =
+    (s.machine_quota_gb > 0 && machineUsage(machineId) + incoming > s.machine_quota_gb * GB) ||
+    (s.total_quota_gb > 0 && totalUsage() + incoming > s.total_quota_gb * GB);
+  if (!over) return null;
+  if (s.quota_action === "evict") {
+    storage().requestSpace(machineId, incoming);
+    return "QUOTA_RETRY";
+  }
+  return "QUOTA";
+}
+
+function totalUsage() {
+  let total = 0;
+  try {
+    for (const d of fs.readdirSync(getMachinesDir(), { withFileTypes: true })) {
+      if (d.isDirectory() && MACHINE_ID_RE.test(d.name)) total += machineUsage(d.name);
+    }
+  } catch {
+    /* none yet */
+  }
+  return total;
 }
 
 /** Bytes stored per machine mirror; computed once by a walk, then tracked. */
@@ -149,24 +180,39 @@ function appendChunk(machineId, rel, offset, buf, { truncate = false } = {}) {
   const abs = mirrorPath(machineId, rel);
   if (!abs) return { ok: false, code: "BAD_PATH", size: 0 };
   if (!Buffer.isBuffer(buf)) return { ok: false, code: "BAD_DATA", size: 0 };
-  const size = currentSize(abs);
+  const normalized = normalizeRelPath(rel);
+  let size = currentSize(abs);
   if (truncate && offset === 0) {
     if (buf.length > maxFileBytes()) return { ok: false, code: "TOO_LARGE", size };
-    if (machineUsage(machineId) - size + buf.length > machineQuotaBytes()) {
-      return { ok: false, code: "QUOTA", size };
-    }
+    const refusal = quotaRefusal(machineId, buf.length - size);
+    if (refusal) return { ok: false, code: refusal, size };
     ensureParent(abs);
     fs.writeFileSync(abs, buf);
     addUsage(machineId, buf.length - size);
+    storage().forgetEvicted(machineId, normalized);
     return { ok: true, size: buf.length, abs };
+  }
+  // A file freed by storage maintenance (archived or expired): the agent's
+  // copy is unchanged, so report the old size instead of inviting a full
+  // re-upload. When the session resumed and grew, restore it from the archive
+  // (or, without one, ask for a fresh upload from the start).
+  if (size === 0 && !fs.existsSync(abs)) {
+    const evicted = storage().evictedSize(machineId, normalized);
+    if (evicted !== null) {
+      if (offset !== evicted) return { ok: false, code: "OFFSET_MISMATCH", size: evicted };
+      const restored = storage().restoreFromArchive(machineId, normalized, abs, evicted);
+      storage().forgetEvicted(machineId, normalized);
+      if (restored === null) return { ok: false, code: "OFFSET_MISMATCH", size: 0 };
+      addUsage(machineId, restored);
+      size = restored;
+    }
   }
   if (!Number.isSafeInteger(offset) || offset !== size) {
     return { ok: false, code: "OFFSET_MISMATCH", size };
   }
   if (size + buf.length > maxFileBytes()) return { ok: false, code: "TOO_LARGE", size };
-  if (machineUsage(machineId) + buf.length > machineQuotaBytes()) {
-    return { ok: false, code: "QUOTA", size };
-  }
+  const refusal = quotaRefusal(machineId, buf.length);
+  if (refusal) return { ok: false, code: refusal, size };
   ensureParent(abs);
   fs.appendFileSync(abs, buf);
   addUsage(machineId, buf.length);
@@ -181,14 +227,14 @@ function putFile(machineId, rel, buf) {
     return { ok: false, code: "TOO_LARGE" };
   }
   const previous = currentSize(abs);
-  if (machineUsage(machineId) - previous + buf.length > machineQuotaBytes()) {
-    return { ok: false, code: "QUOTA" };
-  }
+  const refusal = quotaRefusal(machineId, buf.length - previous);
+  if (refusal) return { ok: false, code: refusal };
   ensureParent(abs);
   const tmp = `${abs}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, buf);
   fs.renameSync(tmp, abs);
   addUsage(machineId, buf.length - previous);
+  storage().forgetEvicted(machineId, normalizeRelPath(rel));
   return { ok: true, size: buf.length, abs };
 }
 

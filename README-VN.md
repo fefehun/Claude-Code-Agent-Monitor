@@ -655,8 +655,16 @@ flowchart LR
 | `CCAM_DASHBOARD_URL` | phát hiện localhost | Đích hook từ xa. URL không phải loopback bắt buộc dùng HTTPS và hook token. |
 | `CCAM_HOOK_TOKEN` / `CCAM_HOOK_TOKEN_FILE` | chưa đặt | Thông tin xác thực client hook gửi dưới dạng `x-ccam-hook-token`. |
 | `DASHBOARD_AGENT_TOKEN` / `DASHBOARD_AGENT_TOKEN_FILE` | chưa đặt | Bật hub machine agent CCAM tại `<base>/agent-ws` (chỉ qua header Bearer). Khi chưa đặt, yêu cầu nâng cấp của agent nhận phản hồi 503. |
-| `DASHBOARD_AGENT_MAX_FILE_MB` | `512` | Kích thước phản chiếu tối đa theo MiB của một tệp trên máy. |
-| `DASHBOARD_AGENT_MAX_MACHINE_GB` | `50` | Hạn mức phản chiếu theo GiB cho mỗi máy. |
+| `DASHBOARD_AGENT_MAX_FILE_MB` | `512` | Kích thước mặc định theo MiB của tệp lớn nhất trên máy được phản chiếu. |
+| `DASHBOARD_AGENT_MAX_MACHINE_GB` | `20` | Hạn mức phản chiếu mặc định theo GiB cho mỗi máy (`0` = không giới hạn). |
+| `DASHBOARD_AGENT_MAX_TOTAL_GB` | `100` | Hạn mức phản chiếu mặc định theo GiB cho tất cả các máy cộng lại (`0` = không giới hạn). |
+| `DASHBOARD_MIRROR_ARCHIVE` | `1` | Mặc định cho kho lưu trữ nén bền vững của các phiên đã đóng trên máy. |
+| `DASHBOARD_MIRROR_ARCHIVE_AFTER_HOURS` | `24` | Số giờ nhàn rỗi mặc định trước khi một phiên đã đóng chuyển từ bản phản chiếu vào kho lưu trữ. |
+| `DASHBOARD_MIRROR_ARCHIVE_RETENTION_DAYS` | `0` | Thời hạn giữ kho lưu trữ mặc định theo ngày (`0` = giữ mãi mãi). |
+| `DASHBOARD_MIRROR_RETENTION_DAYS` | `7` | Số ngày mặc định giữ bản phản chiếu của một phiên đã đóng khi tắt lưu trữ (`0` = không bao giờ giải phóng). |
+| `DASHBOARD_MIRROR_QUOTA_ACTION` | `evict` | Hành động mặc định khi chạm hạn mức: `evict` giải phóng các phiên đã đóng cũ nhất, hoặc `stop` dừng tải lên. |
+| `DASHBOARD_MIRROR_REFETCH` | `1` | Mặc định cho việc lấy lại từ agent một phiên đã giải phóng và chưa lưu trữ khi phiên đó được mở. |
+| `DASHBOARD_MIRROR_SWEEP_MINUTES` | `60` | Số phút mặc định giữa các lần bảo trì bản phản chiếu. |
 | `DASHBOARD_AGENT_MAX_MACHINES` | `200` | Số máy đăng ký tối đa. |
 | `CCAM_STATE_DIR` | `~/.ccam/machines` | Nơi máy được giám sát lưu ID máy CCAM, bí mật và khóa agent. |
 | `CCAM_AGENT_TOKEN` / `CCAM_AGENT_TOKEN_FILE` | chưa đặt | Thông tin xác thực của `ccam-agent` (chính là `DASHBOARD_AGENT_TOKEN` của bảng điều khiển). |
@@ -1598,6 +1606,8 @@ Agent phản chiếu các tệp `projects/` của Claude Code trên máy (transc
 3. **Mỗi máy không có VS Code:** `node scripts/install-hooks.js --claude --dashboard-url https://monitor.example.com --hook-token-file /path/to/hook-token` và `ccam-agent --server https://monitor.example.com --token-file /path/to/agent-token` (ví dụ dưới dạng service).
 
 **Cài đặt → Máy** liệt kê mọi máy kèm trạng thái agent, số tiến trình đang chạy và quyền hạn. Thao tác ghi Cấu hình Agent và khởi chạy Chạy Agent từ xa cần cả công tắc của máy trên bảng điều khiển lẫn sự cho phép riêng của agent (`agent.allowWrite` / `agent.allowRun` trong VS Code, `--allow-write` / `--allow-run` với `ccam-agent`). **Đồng bộ lịch sử** tải lên và nhập các phiên cũ hơn, **Thu hồi** ngắt kết nối một máy, và mẫu **Liên kết Mở trong trình soạn thảo** (ví dụ `vscode://vscode-remote/ssh-remote+host{path}`) mở thư mục của phiên từ xa. Các trang Cấu hình Agent và Chạy Agent có thêm bộ chọn máy.
+
+**Lưu trữ bản phản chiếu.** Bản sao trên bảng điều khiển chỉ là bộ nhớ đệm, không bao giờ là bản sao duy nhất: bản gốc trên các máy chỉ được đọc. Sau `archive_after_hours` (mặc định 24), một phiên đã đóng được nén lưu trữ vào kho snapshot transcript và bản phản chiếu của nó được giải phóng, nhờ đó Hội thoại vẫn đọc được ngay cả sau khi Claude Code xóa các transcript cũ trên máy (`cleanupPeriodDays`). Khi không có lưu trữ, bản phản chiếu của phiên đã đóng được giải phóng sau `mirror_retention_days` và được lấy lại từ agent khi có người mở phiên. Hạn mức theo từng máy và hạn mức tổng giải phóng các phiên đã đóng cũ nhất (hoặc dừng tải lên). Mọi giá trị được đặt trong **Cài đặt → Máy → Lưu trữ bản sao** (toàn máy chủ, có ghi đè theo từng máy và thao tác "Giải phóng bản sao ngay"), với giá trị mặc định lấy từ các biến môi trường `DASHBOARD_MIRROR_*` / `DASHBOARD_AGENT_MAX_*`. Các phiên đang hoạt động không bao giờ bị lưu trữ hay giải phóng.
 
 > [!NOTE]
 > Các phiên được sửa đổi trong hai ngày gần nhất được phản chiếu tự động (`agent.backfillDays` / `--backfill-days`); giới hạn bản phản chiếu vào các dự án đã chọn bằng `agent.projects` / `--project`, và các tệp lớn hơn `agent.maxFileMb` / `--max-file-mb` (mặc định 512 MB) bị bỏ qua. Mỗi thư mục Claude chỉ chạy một agent; các cửa sổ VS Code khác ở chế độ chờ. Các lần chạy từ xa chỉ chấp nhận các cờ của chính trang Chạy (không bao giờ `bypassPermissions`), Cấu hình Agent không bao giờ trả về `.credentials.json`, và máy đã bị thu hồi vẫn nằm trong danh sách cho đến khi được khôi phục.

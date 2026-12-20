@@ -96,7 +96,13 @@
  *   changing its name, shape, or timing.
  * - `MachineRemovedPayload` (interface) — exported contract; search downstream imports and tests
  *   before changing its name, shape, or timing.
+ * - `MachineStorage` (interface) — exported contract; search downstream imports and tests before
+ *   changing its name, shape, or timing.
  * - `MachineSyncPayload` (interface) — exported contract; search downstream imports and tests
+ *   before changing its name, shape, or timing.
+ * - `MirrorStorageResponse` (interface) — exported contract; search downstream imports and tests
+ *   before changing its name, shape, or timing.
+ * - `MirrorStorageSettings` (interface) — exported contract; search downstream imports and tests
  *   before changing its name, shape, or timing.
  * - `ModelDelegationData` (interface) — exported contract; search downstream imports and tests
  *   before changing its name, shape, or timing.
@@ -272,7 +278,13 @@
  *   test selection.
  * - `MachineRemovedPayload` (interface) — top-level declaration that helps orient code review and
  *   focused test selection.
+ * - `MachineStorage` (interface) — top-level declaration that helps orient code review and focused
+ *   test selection.
  * - `MachineSyncPayload` (interface) — top-level declaration that helps orient code review and
+ *   focused test selection.
+ * - `MirrorStorageResponse` (interface) — top-level declaration that helps orient code review and
+ *   focused test selection.
+ * - `MirrorStorageSettings` (interface) — top-level declaration that helps orient code review and
  *   focused test selection.
  * - `ModelDelegationData` (interface) — top-level declaration that helps orient code review and
  *   focused test selection.
@@ -2359,6 +2371,47 @@ export interface MachinePatch {
   allow_run?: boolean;
   revoked?: boolean;
   editor_url_template?: string | null;
+  /** Per-machine storage overrides; `null` for a key falls back to the global value. */
+  storage?: Partial<Record<keyof MirrorStorageSettings, unknown>>;
+}
+
+/** Mirror storage policy (`/api/machines/storage`); see server/lib/mirror-storage.js. */
+export interface MirrorStorageSettings {
+  /** Keep a compressed archive of closed sessions before freeing their mirror. */
+  archive_enabled: boolean;
+  /** Hours a closed session stays in the mirror before it is archived. */
+  archive_after_hours: number;
+  /** Days archives are kept (0 = forever). */
+  archive_retention_days: number;
+  /** Without the archive: days before a closed session's mirror is freed (0 = never). */
+  mirror_retention_days: number;
+  /** Mirror quota per machine in GB (0 = unlimited). */
+  machine_quota_gb: number;
+  /** Mirror quota of all machines together in GB (0 = unlimited). */
+  total_quota_gb: number;
+  /** What happens at a quota: free the oldest closed sessions, or stop uploads. */
+  quota_action: "evict" | "stop";
+  /** Ask the machine's agent again when a freed session is opened. */
+  refetch_on_demand: boolean;
+  /** Largest mirrored file in MB. */
+  max_file_mb: number;
+  /** Minutes between maintenance passes. */
+  sweep_minutes: number;
+}
+
+/** Storage view of one machine. */
+export interface MachineStorage {
+  id?: string;
+  overrides: Partial<MirrorStorageSettings>;
+  effective: MirrorStorageSettings;
+  usage?: { mirror_bytes: number; archive_bytes: number };
+}
+
+/** Response of GET /api/machines/storage. */
+export interface MirrorStorageResponse {
+  settings: MirrorStorageSettings;
+  machine_fields: (keyof MirrorStorageSettings)[];
+  machines: (MachineStorage & { id: string })[];
 }
 
 /** `machine_removed` WebSocket payload: the forgotten machine's id. */

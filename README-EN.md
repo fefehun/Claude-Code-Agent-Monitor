@@ -655,8 +655,16 @@ flowchart LR
 | `CCAM_DASHBOARD_URL` | localhost discovery | Remote hook destination. Non-loopback URLs require HTTPS and a hook token. |
 | `CCAM_HOOK_TOKEN` / `CCAM_HOOK_TOKEN_FILE` | unset | Hook-client credential sent as `x-ccam-hook-token`. |
 | `DASHBOARD_AGENT_TOKEN` / `DASHBOARD_AGENT_TOKEN_FILE` | unset | Enables the CCAM machine-agent hub at `<base>/agent-ws` (Bearer header only). Unset answers agent upgrades with 503. |
-| `DASHBOARD_AGENT_MAX_FILE_MB` | `512` | Maximum mirrored size in MiB of one machine file. |
-| `DASHBOARD_AGENT_MAX_MACHINE_GB` | `50` | Mirror quota in GiB per machine. |
+| `DASHBOARD_AGENT_MAX_FILE_MB` | `512` | Default largest mirrored machine file in MiB. |
+| `DASHBOARD_AGENT_MAX_MACHINE_GB` | `20` | Default mirror quota in GiB per machine (`0` = unlimited). |
+| `DASHBOARD_AGENT_MAX_TOTAL_GB` | `100` | Default mirror quota in GiB for all machines together (`0` = unlimited). |
+| `DASHBOARD_MIRROR_ARCHIVE` | `1` | Default for the durable compressed archive of closed machine sessions. |
+| `DASHBOARD_MIRROR_ARCHIVE_AFTER_HOURS` | `24` | Default idle hours before a closed session moves from the mirror into the archive. |
+| `DASHBOARD_MIRROR_ARCHIVE_RETENTION_DAYS` | `0` | Default archive retention in days (`0` = forever). |
+| `DASHBOARD_MIRROR_RETENTION_DAYS` | `7` | Default days a closed session's mirror is kept when the archive is off (`0` = never freed). |
+| `DASHBOARD_MIRROR_QUOTA_ACTION` | `evict` | Default action at a quota: `evict` the oldest closed sessions, or `stop` uploads. |
+| `DASHBOARD_MIRROR_REFETCH` | `1` | Default for re-fetching a freed, unarchived session from its agent when it is opened. |
+| `DASHBOARD_MIRROR_SWEEP_MINUTES` | `60` | Default minutes between mirror maintenance passes. |
 | `DASHBOARD_AGENT_MAX_MACHINES` | `200` | Maximum number of registered machines. |
 | `CCAM_STATE_DIR` | `~/.ccam/machines` | Where a monitored machine keeps its CCAM machine id, secret, and agent lock. |
 | `CCAM_AGENT_TOKEN` / `CCAM_AGENT_TOKEN_FILE` | unset | `ccam-agent` credential (the dashboard's `DASHBOARD_AGENT_TOKEN`). |
@@ -1617,6 +1625,8 @@ The agent mirrors the machine's Claude Code `projects/` files (main and subagent
 3. **Each machine without VS Code:** `node scripts/install-hooks.js --claude --dashboard-url https://monitor.example.com --hook-token-file /path/to/hook-token` and `ccam-agent --server https://monitor.example.com --token-file /path/to/agent-token` (for example as a service).
 
 **Settings → Machines** lists every machine with its agent state, live process count, and permissions. Remote Agent Config writes and Run launches need both the machine's dashboard toggle and the agent's own opt-in (`agent.allowWrite` / `agent.allowRun` in VS Code, `--allow-write` / `--allow-run` for `ccam-agent`). **Sync history** uploads and imports older sessions, **Revoke** disconnects a machine, and an **Open in Editor link** template (for example `vscode://vscode-remote/ssh-remote+host{path}`) opens remote session folders. The Agent Config and Run pages gain a machine picker.
+
+**Mirror storage.** The dashboard's copy is a cache, never the only copy: the machines' originals are only ever read. After `archive_after_hours` (default 24) a closed session is archived compressed into the transcript snapshot store and its mirror is freed, so the Conversation stays readable even after Claude Code deletes old transcripts on the machine (`cleanupPeriodDays`). Without the archive, a closed session's mirror is freed after `mirror_retention_days` and re-fetched from the agent when someone opens it. Per-machine and total quotas free the oldest closed sessions (or stop uploads). Every value is set in **Settings → Machines → Mirror storage** (server-wide, with per-machine overrides and a "Free mirror now" action), defaulting to the `DASHBOARD_MIRROR_*` / `DASHBOARD_AGENT_MAX_*` environment variables. Active sessions are never archived or freed.
 
 > [!NOTE]
 > Sessions modified in the last two days are mirrored automatically (`agent.backfillDays` / `--backfill-days`); restrict the mirror to selected projects with `agent.projects` / `--project`, and files above `agent.maxFileMb` / `--max-file-mb` (default 512 MB) are skipped. One agent runs per Claude home; additional VS Code windows wait in standby. Remote runs accept only the Run page's own flags (never `bypassPermissions`), Agent Config never serves `.credentials.json`, and a revoked machine stays listed until it is restored.

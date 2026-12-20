@@ -657,8 +657,16 @@ flowchart LR
 | `CCAM_DASHBOARD_URL` | localhost 검색 | Remote Hook 목적지입니다. Non-loopback URL에는 HTTPS와 Hook token이 필요합니다. |
 | `CCAM_HOOK_TOKEN` / `CCAM_HOOK_TOKEN_FILE` | 미설정 | `x-ccam-hook-token`으로 전송되는 Hook-client credential입니다. |
 | `DASHBOARD_AGENT_TOKEN` / `DASHBOARD_AGENT_TOKEN_FILE` | 미설정 | `<base>/agent-ws`에서 CCAM 머신 Agent hub를 활성화합니다(Bearer header만 허용). 미설정 시 Agent upgrade 요청에 503으로 응답합니다. |
-| `DASHBOARD_AGENT_MAX_FILE_MB` | `512` | 머신 파일 하나의 최대 mirror 크기(MiB)입니다. |
-| `DASHBOARD_AGENT_MAX_MACHINE_GB` | `50` | 머신당 mirror 할당량(GiB)입니다. |
+| `DASHBOARD_AGENT_MAX_FILE_MB` | `512` | mirror되는 머신 파일 하나의 기본 최대 크기(MiB)입니다. |
+| `DASHBOARD_AGENT_MAX_MACHINE_GB` | `20` | 머신당 기본 mirror 할당량(GiB)입니다(`0` = 무제한). |
+| `DASHBOARD_AGENT_MAX_TOTAL_GB` | `100` | 모든 머신을 합친 기본 mirror 할당량(GiB)입니다(`0` = 무제한). |
+| `DASHBOARD_MIRROR_ARCHIVE` | `1` | 종료된 머신 세션의 영구 압축 보관 사용 여부 기본값입니다. |
+| `DASHBOARD_MIRROR_ARCHIVE_AFTER_HOURS` | `24` | 종료된 세션이 mirror에서 보관으로 이동하기 전까지의 기본 유휴 시간(시간)입니다. |
+| `DASHBOARD_MIRROR_ARCHIVE_RETENTION_DAYS` | `0` | 보관의 기본 보존 기간(일)입니다(`0` = 영구). |
+| `DASHBOARD_MIRROR_RETENTION_DAYS` | `7` | 보관이 꺼져 있을 때 종료된 세션의 mirror를 유지하는 기본 일수입니다(`0` = 해제하지 않음). |
+| `DASHBOARD_MIRROR_QUOTA_ACTION` | `evict` | 할당량에 도달했을 때의 기본 동작입니다. 가장 오래된 종료 세션을 해제(`evict`)하거나 업로드를 중지(`stop`)합니다. |
+| `DASHBOARD_MIRROR_REFETCH` | `1` | 해제되었고 보관되지 않은 세션을 열 때 Agent에서 다시 가져올지 여부의 기본값입니다. |
+| `DASHBOARD_MIRROR_SWEEP_MINUTES` | `60` | mirror 유지 관리 실행 간격의 기본값(분)입니다. |
 | `DASHBOARD_AGENT_MAX_MACHINES` | `200` | 등록 가능한 최대 머신 수입니다. |
 | `CCAM_STATE_DIR` | `~/.ccam/machines` | 모니터링 대상 머신이 CCAM 머신 ID, 비밀 값, Agent 잠금을 보관하는 위치입니다. |
 | `CCAM_AGENT_TOKEN` / `CCAM_AGENT_TOKEN_FILE` | 미설정 | `ccam-agent` credential(대시보드의 `DASHBOARD_AGENT_TOKEN`)입니다. |
@@ -1611,7 +1619,9 @@ Agent는 머신의 Claude Code `projects/` 파일(main Agent 및 Subagent 트랜
 2. **VS Code가 있는 각 머신:** **설정 → Claude Code Agent Monitor**에서 **Server Url**, **Dashboard Token**, **Hook Token**, **Agent Token**(선택적으로 **Device Name**과 **Claude Dirs**, 예: `/config/.claude`와 `/config/.claude-alter`)을 설정한 다음 **Install Hooks**를 켭니다. 확장은 모든 Claude 홈에 Hook을 설치하고(`settings.json`을 `settings.json.ccam.bak`에 백업하며 다른 Hook은 유지), 창이 열려 있는 동안 Agent를 실행하며, 모든 변경 사항을 즉시 적용합니다. 모든 값은 머신 범위 설정이며 다른 머신과 동기화되지 않습니다. 머신은 `~/.ccam/machines/`(`CCAM_STATE_DIR`로 변경 가능)에 저장된 ID와 비밀 값으로 식별되며, 하나의 `projects/` 폴더를 공유하는 홈들은 하나의 머신입니다. 대시보드는 첫 연결 때 비밀 값을 고정하므로 공유 토큰을 가진 사람이 다른 머신을 사칭할 수 없습니다.
 3. **VS Code가 없는 각 머신:** `node scripts/install-hooks.js --claude --dashboard-url https://monitor.example.com --hook-token-file /path/to/hook-token` 및 `ccam-agent --server https://monitor.example.com --token-file /path/to/agent-token`(예: 서비스로).
 
-**설정 → Machines**는 모든 머신을 Agent 상태, 실행 중인 프로세스 수, 권한과 함께 나열합니다. 원격 Agent Config 쓰기와 Run 실행에는 머신의 대시보드 토글과 Agent 자체의 opt-in(VS Code에서는 `agent.allowWrite` / `agent.allowRun`, `ccam-agent`에서는 `--allow-write` / `--allow-run`)이 모두 필요합니다. **Sync history**는 이전 세션을 업로드하고 가져오며, **Revoke**는 머신의 연결을 끊고, **Open in Editor link** 템플릿(예: `vscode://vscode-remote/ssh-remote+host{path}`)은 원격 세션 폴더를 엽니다. Agent Config와 Run 페이지에는 머신 선택기가 추가됩니다.
+**설정 → 머신**는 모든 머신을 Agent 상태, 실행 중인 프로세스 수, 권한과 함께 나열합니다. 원격 Agent Config 쓰기와 Run 실행에는 머신의 대시보드 토글과 Agent 자체의 opt-in(VS Code에서는 `agent.allowWrite` / `agent.allowRun`, `ccam-agent`에서는 `--allow-write` / `--allow-run`)이 모두 필요합니다. **Sync history**는 이전 세션을 업로드하고 가져오며, **Revoke**는 머신의 연결을 끊고, **Open in Editor link** 템플릿(예: `vscode://vscode-remote/ssh-remote+host{path}`)은 원격 세션 폴더를 엽니다. Agent Config와 Run 페이지에는 머신 선택기가 추가됩니다.
+
+**미러 저장소.** 대시보드의 사본은 캐시일 뿐 유일한 사본이 아니며, 머신의 원본은 읽기만 합니다. `archive_after_hours`(기본값 24)가 지나면 종료된 세션은 트랜스크립트 스냅샷 저장소에 압축 보관되고 mirror는 해제되므로, Claude Code가 머신에서 오래된 트랜스크립트를 삭제한 후에도(`cleanupPeriodDays`) Conversation을 계속 읽을 수 있습니다. 보관을 사용하지 않으면 종료된 세션의 mirror는 `mirror_retention_days` 후 해제되며, 누군가 세션을 열 때 Agent에서 다시 가져옵니다. 머신별 할당량과 전체 할당량은 가장 오래된 종료 세션을 해제합니다(또는 업로드를 중지합니다). 모든 값은 **설정 → 머신 → 미러 저장소**에서 설정하며(서버 전체 설정, 머신별 재정의, "지금 미러 해제" 작업 제공), 기본값은 `DASHBOARD_MIRROR_*` / `DASHBOARD_AGENT_MAX_*` 환경 변수를 따릅니다. 활성 세션은 보관되거나 해제되지 않습니다.
 
 > [!NOTE]
 > 최근 2일 이내에 수정된 세션은 자동으로 mirror됩니다(`agent.backfillDays` / `--backfill-days`). `agent.projects` / `--project`로 mirror를 선택한 프로젝트로 제한할 수 있으며, `agent.maxFileMb` / `--max-file-mb`(기본값 512 MB)를 초과하는 파일은 건너뜁니다. Claude home당 하나의 Agent만 실행되며, 추가 VS Code 창은 standby 상태로 대기합니다. 원격 실행은 실행 페이지 자체의 플래그만 허용하며(`bypassPermissions`는 절대 허용하지 않음), Agent 설정은 `.credentials.json`을 제공하지 않고, 해지된 머신은 복원될 때까지 목록에 남습니다.
