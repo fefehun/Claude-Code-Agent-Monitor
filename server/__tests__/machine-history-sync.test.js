@@ -136,7 +136,9 @@ describe("machine history sync", () => {
 
   it("tags sessions an earlier sync imported without a machine", async () => {
     const id = agent.identity.id;
-    stmts.setSessionMachine.run(null, OLD_ID); // as left by the earlier bug
+    // As an earlier sync left it: imported, transcript in the mirror, no machine.
+    db.prepare("UPDATE sessions SET machine_id = NULL WHERE id = ?").run(OLD_ID);
+    assert.equal(stmts.getSession.get(OLD_ID).machine_id, null);
     await waitFor(async () => (await post(`/api/machines/${id}/sync`)) === 202, "sync accepted");
     await waitFor(() => stmts.getSession.get(OLD_ID).machine_id === id, "re-tagged");
     assert.equal(stmts.getSession.get(HOST_ID).machine_id, null);

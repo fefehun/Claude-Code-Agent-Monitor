@@ -85,6 +85,7 @@ function readQuery(db, query) {
       ? statement.get(...(query.params || []))
       : statement.all(...(query.params || []));
   }
+  if (query.op === "analytics") return require("./analytics-query").analyticsRows(db, query);
   if (query.op !== "stats") throw new Error("Unsupported database read");
   const { sources, providers, todayStart } = query;
   const isScoped = !!sources || !!providers;

@@ -20,7 +20,25 @@ const { configuredServerUrl, getJson, isReachable, resolveTarget } = require("./
 
 const POLL_INTERVAL_MS = 5000;
 const MACHINE_FILTER_KEY = "ccam.machineFilter";
+/**
+ * Analytics (token and cost totals) scan the dashboard's whole event table;
+ * every machine's extension polling them every 5 s kept a large dashboard
+ * busy. Stats and sessions still refresh every poll.
+ */
+const ANALYTICS_REFRESH_MS = 30_000;
 const SPARK_HISTORY = 20;
+
+/** "This machine (name)" for the picker; the names of this machine's agents. */
+function selfLabel(selfMachines) {
+  let own = [];
+  try {
+    own = (selfMachines && selfMachines()) || [];
+  } catch (_) {
+    own = [];
+  }
+  const names = [...new Set(own.map((m) => m.hostname).filter(Boolean))];
+  return names.length ? `This machine (${names.join(", ")})` : "This machine";
+}
 
 /** Display name of a machine id: label, hostname (device name), or short id. */
 function machineLabel(machines, id) {
@@ -43,22 +61,60 @@ class DashboardWebviewProvider {
     };
     this._pollHandle = null;
     this._fetching = null;
-    // Machine filter: "" = all machines, "local" = the dashboard host,
-    // "machine:<id>" = one CCAM machine (the dashboard's `sources` scope).
-    this.machineFilter = (context && context.globalState.get(MACHINE_FILTER_KEY, "")) || "";
+    // Machine filter: "self" = this machine (default), "" = all machines,
+    // "local" = the dashboard host, "machine:<id>" = one CCAM machine (the
+    // dashboard's `sources` scope). A choice made in the picker is remembered.
+    const stored = context ? context.globalState.get(MACHINE_FILTER_KEY) : undefined;
+    this.machineFilter = typeof stored === "string" ? stored : "self";
+    /** Set by extension.js: this machine's identities from the agent host. */
+    this.selfMachines = () => [];
+  }
+
+  /** Fetch analytics only when the last copy is older than ANALYTICS_REFRESH_MS (or the scope changed). */
+  async freshAnalytics(fetcher) {
+    const key = this.resolvedFilter();
+    if (
+      this.data.analytics &&
+      this._analyticsKey === key &&
+      Date.now() - (this._analyticsAt || 0) < ANALYTICS_REFRESH_MS
+    ) {
+      return this.data.analytics;
+    }
+    const value = await fetcher(this.scoped("/api/analytics"));
+    this._analyticsAt = Date.now();
+    this._analyticsKey = key;
+    return value;
+  }
+
+  /**
+   * The `sources` value of the current filter. "self" means this machine's
+   * agents (one per Claude projects folder); without an agent it falls back
+   * to the dashboard host when the dashboard runs here, else to all machines.
+   */
+  resolvedFilter() {
+    if (this.machineFilter !== "self") return this.machineFilter;
+    let own = [];
+    try {
+      own = this.selfMachines() || [];
+    } catch (_) {
+      own = [];
+    }
+    if (own.length) return own.map((m) => `machine:${m.id}`).join(",");
+    return configuredServerUrl(vscode) ? "" : "local";
   }
 
   /** Append the machine scope to an API path. */
   scoped(path) {
-    if (!this.machineFilter) return path;
+    const filter = this.resolvedFilter();
+    if (!filter) return path;
     const sep = path.includes("?") ? "&" : "?";
-    return `${path}${sep}sources=${encodeURIComponent(this.machineFilter)}`;
+    return `${path}${sep}sources=${encodeURIComponent(filter)}`;
   }
 
   /** Remember a machine filter choice and reload. */
   async setMachineFilter(value) {
     const next = typeof value === "string" ? value : "";
-    if (next && next !== "local" && !next.startsWith("machine:")) return;
+    if (next && next !== "local" && next !== "self" && !next.startsWith("machine:")) return;
     this.machineFilter = next;
     try {
       await this.context.globalState.update(MACHINE_FILTER_KEY, next);
@@ -195,6 +251,7 @@ class DashboardWebviewProvider {
         .map((m) => ({ value: `machine:${m.id}`, label: machineLabel(machines, m.id) }))
         .sort((a, b) => a.label.localeCompare(b.label)),
       machineFilter: this.machineFilter,
+      selfLabel: selfLabel(this.selfMachines),
       history: this.history,
       ts: Date.now(),
     };
@@ -233,7 +290,7 @@ class DashboardWebviewProvider {
           foundActive = true;
           try {
             this.data.stats = await this.f(4820, this.scoped("/api/stats"));
-            this.data.analytics = await this.f(4820, this.scoped("/api/analytics"));
+            this.data.analytics = await this.freshAnalytics((p) => this.f(4820, p));
             const sess = await this.f(4820, this.scoped("/api/sessions?limit=12"));
             try {
               const m = await this.f(4820, "/api/machines");
@@ -307,7 +364,7 @@ class DashboardWebviewProvider {
     this.data.authError = false;
     try {
       this.data.stats = await getJson(target, this.scoped("/api/stats"), 5000);
-      this.data.analytics = await getJson(target, this.scoped("/api/analytics"), 5000);
+      this.data.analytics = await this.freshAnalytics((p) => getJson(target, p, 15000));
       const sess = await getJson(target, this.scoped("/api/sessions?limit=12"), 5000);
       try {
         const m = await getJson(target, "/api/machines", 5000);
@@ -741,7 +798,7 @@ try {
       : '<div class="empty">No recent sessions yet.</div>';
 
     const machineOptions = (s.machines || []).length
-      ? [['', 'All machines'], ['local', 'Dashboard host']]
+      ? [['self', s.selfLabel || 'This machine'], ['', 'All machines'], ['local', 'Dashboard host']]
           .concat((s.machines || []).map(m => [m.value, m.label]))
           .map(([v, l]) => '<option value="'+esc(v)+'"'+(v === (s.machineFilter || '') ? ' selected' : '')+'>'+esc(l)+'</option>')
           .join('')

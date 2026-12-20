@@ -200,6 +200,8 @@ function activate(context) {
 
   agentHost = new AgentHost(vscode, context, outputChannel);
   agentHost.reconcile();
+  // The Control Center shows this machine's sessions by default.
+  statusProvider.selfMachines = () => (agentHost ? agentHost.machines() : []);
 
   const setAgentTokenValue = tokenCommand(
     "agentToken",

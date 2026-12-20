@@ -97,8 +97,56 @@ function initWebSocket(server, baseUrl = "") {
   return wss;
 }
 
+// ── Data-scope fields on live messages ────────────────────────────────────
+// Clients filter live updates by the same data scope as their API reads
+// (sources / machine:<id> / providers). Session messages carry machine_id,
+// source and provider already; per-session messages (events, agents) get the
+// owning session's values added here, so a machine filter also applies to the
+// live "latest activity", notifications and sound cues.
+const SESSION_OWNED_TYPES = new Set(["new_event", "agent_created", "agent_updated"]);
+const sessionScopeCache = new Map();
+const SESSION_SCOPE_CACHE_MAX = 5000;
+
+function rememberSessionScope(session) {
+  if (!session || typeof session !== "object" || typeof session.id !== "string") return;
+  sessionScopeCache.delete(session.id);
+  sessionScopeCache.set(session.id, {
+    machine_id: session.machine_id ?? null,
+    source: session.source || "local",
+    provider: session.provider || "claude",
+  });
+  if (sessionScopeCache.size > SESSION_SCOPE_CACHE_MAX) {
+    sessionScopeCache.delete(sessionScopeCache.keys().next().value);
+  }
+}
+
+function sessionScope(sessionId) {
+  if (!sessionScopeCache.has(sessionId)) {
+    try {
+      rememberSessionScope(require("./db").stmts.getSession.get(sessionId));
+    } catch {
+      return null;
+    }
+  }
+  return sessionScopeCache.get(sessionId) || null;
+}
+
+function withScopeFields(type, data) {
+  if (type === "session_created" || type === "session_updated") {
+    rememberSessionScope(data);
+    return data;
+  }
+  if (!SESSION_OWNED_TYPES.has(type) || !data || typeof data !== "object") return data;
+  if (Array.isArray(data) || typeof data.session_id !== "string") return data;
+  const scope = sessionScope(data.session_id);
+  if (!scope) return data;
+  // The owning session is authoritative (agents and events have no such columns).
+  return { ...data, machine_id: scope.machine_id, source: scope.source, provider: scope.provider };
+}
+
 function broadcast(type, data) {
   if (!wss) return;
+  data = withScopeFields(type, data);
   const message = JSON.stringify({ type, data, timestamp: new Date().toISOString() });
   wss.clients.forEach((client) => {
     if (client.readyState === 1) {
@@ -155,4 +203,6 @@ module.exports = {
   getConnectionCount,
   closeWebSocket,
   registerUpgradeRoute,
+  /** Exposed for tests: the scope fields added to a live message. */
+  withScopeFields,
 };

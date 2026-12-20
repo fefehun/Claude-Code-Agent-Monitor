@@ -34,6 +34,8 @@
  *   changing assumptions here.
  * - `../../lib/eventBus` — repository-local contract consumed by this module; review its exports
  *   before changing assumptions here.
+ * - `../../lib/scopeFilter` — repository-local contract consumed by this module; review its exports
+ *   before changing assumptions here.
  * - `../../lib/types` — repository-local contract consumed by this module; review its exports
  *   before changing assumptions here.
  * - `./brain` — repository-local contract consumed by this module; review its exports before
@@ -212,6 +214,7 @@ import {
 } from "./brain";
 import { pickQuip } from "./quips";
 import { tabbyPrefs } from "./prefs";
+import { messageInScope } from "../../lib/scopeFilter";
 
 /** How long a speech bubble stays up before it hides itself, in milliseconds. */
 const BUBBLE_MS = 4500;
@@ -307,6 +310,8 @@ export function useTabbyBrain(): TabbyBrain {
   // Subscribe to the live stream and connection status.
   useEffect(() => {
     const unsubMsg = eventBus.subscribe((msg: WSMessage) => {
+      // Only react to activity inside the selected machines / product.
+      if (!messageInScope(msg)) return;
       const t = Date.now();
       setState((prev) => {
         const { state: next, pulse } = reduceTabby(prev, msg, t);

@@ -56,6 +56,8 @@
  *   before changing assumptions here.
  * - `../lib/remoteDataEvents` — repository-local contract consumed by this module; review its
  *   exports before changing assumptions here.
+ * - `../lib/scopeFilter` — repository-local contract consumed by this module; review its exports
+ *   before changing assumptions here.
  * - `../lib/types` — repository-local contract consumed by this module; review its exports before
  *   changing assumptions here.
  *
@@ -283,6 +285,7 @@ import { usePaletteAction } from "../components/PaletteActionProvider";
 import { timeAgo, fmt, fmtCostFull, formatModelName } from "../lib/format";
 import { activityStatusFromEvent } from "../lib/event-grouping";
 import type { Stats, Agent, DashboardEvent, WSMessage, WorkflowData, Session } from "../lib/types";
+import { messageInScope } from "../lib/scopeFilter";
 
 /** Tab keys in render order — also the order `1`/`2` and `[`/`]` address them. */
 const DASHBOARD_TABS = ["monitor", "health"] as const;
@@ -1443,7 +1446,8 @@ export function Dashboard() {
       ) {
         scheduleLoad(isRemoteDataRefreshMessage(msg));
       }
-      if (msg.type === "new_event") {
+      // The latest-activity list follows the data scope (machine / product).
+      if (msg.type === "new_event" && messageInScope(msg)) {
         const newEvent = msg.data as DashboardEvent;
         if (newEvent.tool_name === "update_plan") {
           scheduleLoad();

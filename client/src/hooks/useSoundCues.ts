@@ -39,6 +39,8 @@
  * ## Local dependency edges
  * - `../lib/eventBus` — repository-local contract consumed by this module; review its exports
  *   before changing assumptions here.
+ * - `../lib/scopeFilter` — repository-local contract consumed by this module; review its exports
+ *   before changing assumptions here.
  * - `../lib/sound` — repository-local contract consumed by this module; review its exports before
  *   changing assumptions here.
  * - `../lib/types` — repository-local contract consumed by this module; review its exports before
@@ -179,6 +181,7 @@ import { useEffect } from "react";
 import { eventBus } from "../lib/eventBus";
 import { installSoundUnlock, playCue, unlockSound } from "../lib/sound";
 import type { WSMessage, Session, Agent, DashboardEvent } from "../lib/types";
+import { messageInScope } from "../lib/scopeFilter";
 
 /** Selector for elements whose activation earns an interaction tick. Limited to
  *  genuine controls so that plain text clicks and drags stay silent. */
@@ -225,6 +228,8 @@ export function useSoundCues() {
     });
 
     const unsubscribeMessages = eventBus.subscribe((msg: WSMessage) => {
+      // Cues only for sessions inside the selected machines / product.
+      if (!messageInScope(msg)) return;
       switch (msg.type) {
         case "session_created":
           playCue("sessionStart");

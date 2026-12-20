@@ -118,8 +118,9 @@ Claude `projects/` folder is active; its lock is refreshed every 10 s even while
 reconnecting, so other windows stay in standby instead of taking the machine over.
 
 When the dashboard has machines, the **Monitor Control Center** shows a
-**Machine** picker (All machines, Dashboard host, or one machine; remembered
-per VS Code profile) that scopes its stats and recent sessions, and each recent
+**Machine** picker (This machine — the default, the machines of this
+extension's own agents — All machines, Dashboard host, or one machine; a choice
+is remembered per VS Code profile) that scopes its stats and recent sessions, and each recent
 session shows the machine it ran on.
 
 ## 📦 Publishing & Development

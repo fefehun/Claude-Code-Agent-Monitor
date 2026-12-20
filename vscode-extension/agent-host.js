@@ -208,6 +208,11 @@ class AgentHost {
     return this.agents.length ? this.agents.map((a) => a.status()) : null;
   }
 
+  /** This machine's dashboard identities: one per agent (per Claude projects folder). */
+  machines() {
+    return this.agents.map((a) => ({ id: a.identity.id, hostname: a.identity.hostname }));
+  }
+
   hookReport() {
     return this.lastHookReport;
   }

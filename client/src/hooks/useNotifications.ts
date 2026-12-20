@@ -31,10 +31,16 @@
  * ## Local dependency edges
  * - `../i18n` — repository-local contract consumed by this module; review its exports before
  *   changing assumptions here.
+ * - `../lib/api` — repository-local contract consumed by this module; review its exports before
+ *   changing assumptions here.
+ * - `../lib/baseUrl` — repository-local contract consumed by this module; review its exports before
+ *   changing assumptions here.
  * - `../lib/eventBus` — repository-local contract consumed by this module; review its exports
  *   before changing assumptions here.
  * - `../lib/push` — repository-local contract consumed by this module; review its exports before
  *   changing assumptions here.
+ * - `../lib/scopeFilter` — repository-local contract consumed by this module; review its exports
+ *   before changing assumptions here.
  * - `../lib/types` — repository-local contract consumed by this module; review its exports before
  *   changing assumptions here.
  *
@@ -61,10 +67,6 @@
  * ## React and framework hooks
  * - `useEffect` — lifecycle/state dependency detected in this module; preserve dependency freshness
  *   and cleanup semantics.
- *
- * ## Literal API paths
- * - `/api/push/send` — route literal present in this source; keep request/response expectations
- *   aligned with the server and API docs.
  *
  * ## Area invariants
  * - List every reactive dependency honestly or use stable refs intentionally with an explanatory
@@ -185,6 +187,7 @@ import { dashboardApiUrl } from "../lib/api";
 import { withDashboardBase } from "../lib/baseUrl";
 import { subscribeToPush } from "../lib/push";
 import type { WSMessage, Session, Agent, DashboardEvent } from "../lib/types";
+import { messageInScope } from "../lib/scopeFilter";
 
 /** localStorage key for notification preferences, shared with the Settings page. */
 const NOTIF_KEY = "agent-monitor-notifications";
@@ -293,6 +296,8 @@ export function useNotifications() {
     return eventBus.subscribe((msg: WSMessage) => {
       const prefs = loadPrefs();
       if (!prefs.enabled) return;
+      // Notify only about sessions inside the selected machines / product.
+      if (!messageInScope(msg)) return;
 
       switch (msg.type) {
         case "session_created": {

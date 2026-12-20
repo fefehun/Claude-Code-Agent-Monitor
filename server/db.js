@@ -35,6 +35,7 @@ try {
     process.exit(1);
   }
 }
+const { SQL: ANALYTICS_SQL, analyticsRows } = require("./lib/analytics-query");
 const path = require("path");
 const fs = require("fs");
 const { getDataDir } = require("./lib/claude-home");
@@ -2330,18 +2331,7 @@ const stmts = {
       byte_offset = excluded.byte_offset,
       updated_at = excluded.updated_at
   `),
-  getTokenTotals: db.prepare(`
-    SELECT
-      COALESCE(SUM(input_tokens + baseline_input), 0) as total_input,
-      COALESCE(SUM(output_tokens + baseline_output), 0) as total_output,
-      COALESCE(SUM(cache_read_tokens + baseline_cache_read), 0) as total_cache_read,
-      COALESCE(SUM(cache_write_tokens + baseline_cache_write), 0) as total_cache_write,
-      COALESCE(SUM(cache_write_1h_tokens + baseline_cache_write_1h), 0) as total_cache_write_1h,
-      COALESCE(SUM(web_search_requests + baseline_web_search), 0) as total_web_search,
-      COALESCE(SUM(web_fetch_requests + baseline_web_fetch), 0) as total_web_fetch,
-      COALESCE(SUM(code_execution_requests + baseline_code_execution), 0) as total_code_execution
-    FROM token_usage
-  `),
+  getTokenTotals: db.prepare(ANALYTICS_SQL.tokenTotals),
   getTokensBySession: db.prepare(
     `SELECT model, speed, inference_geo, service_tier, context_size,
       input_tokens + baseline_input as input_tokens,
@@ -2448,47 +2438,14 @@ const stmts = {
       updated_at = excluded.updated_at
   `),
   deleteCursorPricing: db.prepare("DELETE FROM cursor_model_pricing WHERE model_pattern = ?"),
-  toolUsageCounts: db.prepare(`
-    SELECT tool_name, COUNT(*) as count
-    FROM events
-    WHERE tool_name IS NOT NULL
-    GROUP BY tool_name
-    ORDER BY count DESC
-    LIMIT 20
-  `),
+  toolUsageCounts: db.prepare(ANALYTICS_SQL.toolUsageCounts),
   // Accept a timezone modifier (e.g. '-420 minutes') so GROUP BY uses local dates
-  dailyEventCounts: db.prepare(`
-    SELECT DATE(created_at, ?) as date, COUNT(*) as count
-    FROM events
-    WHERE created_at >= DATE('now', '-365 days')
-    GROUP BY 1
-    ORDER BY date ASC
-  `),
-  dailySessionCounts: db.prepare(`
-    SELECT DATE(started_at, ?) as date, COUNT(*) as count
-    FROM sessions
-    WHERE started_at >= DATE('now', '-365 days')
-    GROUP BY 1
-    ORDER BY date ASC
-  `),
-  agentTypeDistribution: db.prepare(`
-    SELECT subagent_type, COUNT(*) as count
-    FROM agents
-    WHERE type = 'subagent' AND subagent_type IS NOT NULL
-    GROUP BY subagent_type
-    ORDER BY count DESC
-  `),
-  totalSubagentCount: db.prepare("SELECT COUNT(*) as count FROM agents WHERE type = 'subagent'"),
-  eventTypeCounts: db.prepare(`
-    SELECT event_type, COUNT(*) as count
-    FROM events
-    GROUP BY event_type
-    ORDER BY count DESC
-  `),
-  avgEventsPerSession: db.prepare(`
-    SELECT ROUND(CAST(COUNT(*) AS REAL) / MAX(1, (SELECT COUNT(*) FROM sessions)), 1) as avg
-    FROM events
-  `),
+  dailyEventCounts: db.prepare(ANALYTICS_SQL.dailyEventCounts),
+  dailySessionCounts: db.prepare(ANALYTICS_SQL.dailySessionCounts),
+  agentTypeDistribution: db.prepare(ANALYTICS_SQL.agentTypeDistribution),
+  totalSubagentCount: db.prepare(ANALYTICS_SQL.totalSubagentCount),
+  eventTypeCounts: db.prepare(ANALYTICS_SQL.eventTypeCounts),
+  avgEventsPerSession: db.prepare(ANALYTICS_SQL.avgEventsPerSession),
 
   // Per-session aggregations powering the SessionOverview panel.
   sessionEventCount: db.prepare("SELECT COUNT(*) as count FROM events WHERE session_id = ?"),
@@ -2764,6 +2721,20 @@ function compactRead(query, cacheKey, stillCurrent = () => true) {
     return result;
   });
 }
+/**
+ * Analytics aggregates (plain rows) for GET /api/analytics, read off the HTTP
+ * thread by the read-only query worker; identical concurrent requests share
+ * one read. In-memory databases (tests) read inline.
+ */
+function readAnalytics({ sources = null, providers = null, tzModifier = "+0 minutes" } = {}) {
+  if (!queryReader) {
+    return Promise.resolve(
+      db.transaction(() => analyticsRows(db, { sources, providers, tzModifier }))()
+    );
+  }
+  return compactRead({ op: "analytics", sources, providers, tzModifier }, null);
+}
+
 function readCountQuery(sql, params = [], counterSql = null) {
   sql = sql.trim();
   if (!queryReader) {
@@ -2890,6 +2861,7 @@ module.exports = {
   readEventPageQuery,
   readCostQuery,
   readDashboardStats,
+  readAnalytics,
   TASK_EVENTS_SQL,
   db,
   stmts,

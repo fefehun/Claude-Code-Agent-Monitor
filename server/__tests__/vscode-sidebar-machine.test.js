@@ -25,7 +25,7 @@ after(() => {
 });
 
 function provider(initial = "") {
-  const store = new Map([["ccam.machineFilter", initial]]);
+  const store = new Map(initial === null ? [] : [["ccam.machineFilter", initial]]);
   const p = new DashboardWebviewProvider(
     {
       globalState: {
@@ -103,5 +103,61 @@ describe("extension sidebar machine filter", () => {
     assert.match(html, /id="machineFilter"/);
     assert.match(html, /value="machine:m1" selected/);
     assert.match(html, /badge machine[^>]*>proxmox-minipc</);
+  });
+
+  it("refreshes analytics at most every 30 s per machine filter", async () => {
+    const { p } = provider();
+    const calls = [];
+    const fetcher = async (path) => {
+      calls.push(path);
+      return { total_cost: calls.length };
+    };
+    p.data = {};
+    p.data.analytics = await p.freshAnalytics(fetcher);
+    p.data.analytics = await p.freshAnalytics(fetcher);
+    assert.equal(calls.length, 1, "second poll reuses the recent copy");
+    await p.setMachineFilter("machine:m1");
+    p.data.analytics = await p.freshAnalytics(fetcher);
+    assert.equal(calls.length, 2, "a new machine filter fetches at once");
+    assert.match(calls[1], /sources=machine%3Am1/);
+    p._analyticsAt = Date.now() - 31_000;
+    await p.freshAnalytics(fetcher);
+    assert.equal(calls.length, 3, "stale after 30 s");
+  });
+
+  it("defaults to this machine until the user picks another filter", async () => {
+    const { p, store } = provider(null);
+    assert.equal(p.machineFilter, "self");
+    p.selfMachines = () => [
+      { id: "m1", hostname: "proxmox-minipc" },
+      { id: "m9", hostname: "proxmox-minipc" },
+    ];
+    assert.equal(p.scoped("/api/stats"), "/api/stats?sources=machine%3Am1%2Cmachine%3Am9");
+    // No agent running and the dashboard on this machine: its own sessions.
+    p.selfMachines = () => [];
+    assert.equal(p.scoped("/api/stats"), "/api/stats?sources=local");
+    // An explicit choice is remembered and wins over the default.
+    await p.setMachineFilter("");
+    assert.equal(store.get("ccam.machineFilter"), "");
+    assert.equal(p.scoped("/api/stats"), "/api/stats");
+    await p.setMachineFilter("self");
+    assert.equal(p.machineFilter, "self");
+  });
+
+  it('offers "This machine" first in the picker', () => {
+    const { p } = provider(null);
+    p.selfMachines = () => [{ id: "m1", hostname: "proxmox-minipc" }];
+    let posted = null;
+    p.view = { webview: { postMessage: (m) => (posted = m) } };
+    p.status = "Online";
+    p.data = {
+      stats: {},
+      analytics: {},
+      sessions: [],
+      machines: [{ id: "m1", hostname: "proxmox-minipc" }],
+    };
+    p.pushSnapshot();
+    assert.equal(posted.payload.machineFilter, "self");
+    assert.equal(posted.payload.selfLabel, "This machine (proxmox-minipc)");
   });
 });
