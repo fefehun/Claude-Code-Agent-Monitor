@@ -147,6 +147,9 @@ async function uploadVerified(localAbs, remotePath) {
     if (ok) {
       state.uploads++;
       state.lastUploadAt = new Date().toISOString();
+      // Make the read mount see the new file now instead of after its
+      // directory-cache time; otherwise a just-archived session looks missing.
+      await rc("vfs/forget", { dir: path.posix.dirname(remotePath) }).catch(() => {});
     } else {
       state.failures++;
       recordError(new Error(`verification failed for ${remotePath}`));

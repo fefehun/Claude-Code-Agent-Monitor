@@ -58,6 +58,8 @@ const fake = http.createServer((req, res) => {
     switch (cmd) {
       case "operations/about":
         return ok({ total: 1 });
+      case "vfs/forget":
+        return ok({ forgotten: [p.dir] });
       case "operations/mkdir":
         fs.mkdirSync(remote(p.remote), { recursive: true });
         return ok({});
@@ -163,6 +165,7 @@ describe("Google Drive storage tier", () => {
     assert.equal(storage.mountedArchiveFile(MID, "sess-drive-0001.jsonl"), remoteMain);
     const local = path.join(DATA, "transcripts", "sess-drive-0001.jsonl.gz");
     assert.equal(fs.existsSync(local), false, "local archive removed after verification");
+    assert.ok(calls.includes("vfs/forget"), "mount directory cache refreshed after upload");
   });
 
   it("restores a resumed session from the Drive archive", () => {
