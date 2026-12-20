@@ -726,7 +726,10 @@
         "quota_action": "Khi chạm hạn mức",
         "refetch_on_demand": "Lấy lại khi cần",
         "max_file_mb": "Tệp lớn nhất (MB)",
-        "sweep_minutes": "Bảo trì mỗi (phút)"
+        "sweep_minutes": "Bảo trì mỗi (phút)",
+        "min_free_disk_gb": "Giữ dung lượng trống (GB)",
+        "db_backup_hours": "Sao lưu cơ sở dữ liệu mỗi (giờ)",
+        "db_backup_retention_days": "Giữ bản sao lưu cơ sở dữ liệu (ngày)"
       },
       "hints": {
         "archive_enabled": "Giữ bản nén của các phiên đã đóng để hội thoại vẫn đọc được sau khi Claude Code xóa bản gốc trên máy.",
@@ -738,8 +741,30 @@
         "quota_action": "Giải phóng các phiên đã đóng cũ nhất (có thể lấy lại hoặc đọc từ lưu trữ), hoặc ngừng nhận tải lên.",
         "refetch_on_demand": "Mở một phiên đã giải phóng và chưa lưu trữ sẽ yêu cầu agent của máy tải lên lại (nếu đang trực tuyến).",
         "max_file_mb": "Bản ghi lớn hơn mức này không được sao chép.",
-        "sweep_minutes": "Tần suất áp dụng lưu trữ, thời hạn giữ và hạn mức."
-      }
+        "sweep_minutes": "Tần suất áp dụng lưu trữ, thời hạn giữ và hạn mức.",
+        "min_free_disk_gb": "Dưới mức này, các phiên đã đóng được lưu trữ và tải lên sớm, và cuối cùng việc tải lên từ các máy tạm dừng (các máy vẫn giữ dữ liệu). 0 = tắt.",
+        "db_backup_hours": "Tần suất sao lưu cơ sở dữ liệu lên Google Drive. 0 = tắt.",
+        "db_backup_retention_days": "Các bản sao lưu cơ sở dữ liệu cũ hơn bị xóa khỏi Google Drive. 0 = giữ tất cả."
+      },
+      "drive": "Google Drive",
+      "driveOff": "Chưa cấu hình",
+      "driveOk": "Đã kết nối và gắn",
+      "driveNotMounted": "Đã kết nối, thư mục chưa được gắn",
+      "driveDown": "Không truy cập được: {{error}}",
+      "pendingUpload": "Chờ tải lên: {{size}}",
+      "lastUpload": "lần tải lên cuối {{time}}",
+      "lastError": "Lỗi gần nhất: {{error}}",
+      "disk": "Ổ đĩa của máy chủ này",
+      "diskFree": "Trống {{free}} / {{total}}",
+      "diskFloor": "Luôn giữ trống: ít nhất {{floor}} GB",
+      "diskPressure": "Dưới mức {{floor}} GB: đang giải phóng dung lượng, việc tải lên có thể tạm dừng",
+      "dbBackup": "Sao lưu cơ sở dữ liệu",
+      "backupNow": "Sao lưu ngay",
+      "dbBackupNeedsDrive": "Cần Google Drive",
+      "lastDbBackup": "Lần sao lưu cuối {{time}}",
+      "noDbBackup": "Chưa có bản sao lưu",
+      "backupDone": "Đã sao lưu cơ sở dữ liệu lên Google Drive.",
+      "backupFailed": "Sao lưu cơ sở dữ liệu thất bại; xem lỗi gần nhất."
     }
   }
 }

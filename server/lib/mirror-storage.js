@@ -18,6 +18,13 @@
  *    re-upload them, and restores a file from the archive when its session is
  *    resumed and grows again.
  *
+ * With Google Drive configured (gdrive.js), archives are uploaded and
+ * verified (size + MD5) before any local copy is deleted, read back through
+ * the Drive mount, expired on Drive, and the SQLite database is backed up to
+ * Drive on a schedule. A free-disk floor (`min_free_disk_gb`) archives and
+ * uploads early and, as a last resort, pauses agent uploads (agents keep their
+ * data and resume) so this host's disk never fills.
+ *
  * Active sessions are never archived or evicted.
  * @author Son Nguyen <hoangson091104@gmail.com>
  */
@@ -27,6 +34,7 @@ const path = require("node:path");
 const { db } = require("../db");
 const { getMachinesDir, getTranscriptSnapshotDir } = require("./claude-home");
 const store = require("./snapshot-store");
+const gdrive = require("./gdrive");
 
 const GB = 1024 * 1024 * 1024;
 
@@ -62,6 +70,14 @@ const FIELDS = {
   refetch_on_demand: { env: "DASHBOARD_MIRROR_REFETCH", type: "bool", default: true },
   max_file_mb: { env: "DASHBOARD_AGENT_MAX_FILE_MB", type: "num", default: 512, min: 1 },
   sweep_minutes: { env: "DASHBOARD_MIRROR_SWEEP_MINUTES", type: "num", default: 60, min: 1 },
+  min_free_disk_gb: { env: "DASHBOARD_MIN_FREE_DISK_GB", type: "num", default: 20, min: 0 },
+  db_backup_hours: { env: "DASHBOARD_DB_BACKUP_HOURS", type: "num", default: 24, min: 0 },
+  db_backup_retention_days: {
+    env: "DASHBOARD_DB_BACKUP_RETENTION_DAYS",
+    type: "num",
+    default: 30,
+    min: 0,
+  },
 };
 
 /** Settings a single machine may override (the rest are server-wide). */
@@ -76,6 +92,10 @@ const MACHINE_FIELDS = [
 ];
 
 db.exec(`
+  CREATE TABLE IF NOT EXISTS mirror_storage_state (
+    key TEXT PRIMARY KEY,
+    value TEXT
+  );
   CREATE TABLE IF NOT EXISTS mirror_storage_settings (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     settings TEXT NOT NULL DEFAULT '{}',
@@ -210,6 +230,44 @@ function getEffectiveSettings(machineId) {
   return out;
 }
 
+function getState(key) {
+  const row = db.prepare("SELECT value FROM mirror_storage_state WHERE key = ?").get(key);
+  return row ? row.value : null;
+}
+
+function setState(key, value) {
+  db.prepare(
+    `INSERT INTO mirror_storage_state (key, value) VALUES (?, ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value`
+  ).run(key, value);
+}
+
+// ── Disk ──────────────────────────────────────────────────────────────────
+
+let diskCache = { at: 0, value: null };
+/** Free and total bytes of the data dir's filesystem (cached 5 s). */
+function diskInfo() {
+  const now = Date.now();
+  if (diskCache.value && now - diskCache.at < 5000) return diskCache.value;
+  let value = null;
+  try {
+    const st = fs.statfsSync(require("./claude-home").getDataDir());
+    value = { free_bytes: st.bavail * st.bsize, total_bytes: st.blocks * st.bsize };
+  } catch {
+    value = null;
+  }
+  diskCache = { at: now, value };
+  return value;
+}
+
+/** True when writing `incoming` bytes would cross the free-disk floor. */
+function belowDiskFloor(incoming = 0) {
+  const floor = getGlobalSettings().min_free_disk_gb;
+  if (!(floor > 0)) return false;
+  const disk = diskInfo();
+  return !!disk && disk.free_bytes - incoming < floor * GB;
+}
+
 // ── Mirror files ──────────────────────────────────────────────────────────
 
 function machineRoot(machineId) {
@@ -315,10 +373,89 @@ function forgetEvicted(machineId, rel) {
 function archiveRelFor(rel) {
   const parts = String(rel).split("/");
   if (parts.length === 2 && parts[1].endsWith(".jsonl")) return parts[1];
-  if (parts.length >= 4 && parts[2] === "subagents" && parts[parts.length - 1].endsWith(".jsonl")) {
+  const last = parts[parts.length - 1];
+  // Subagent transcripts plus their `.meta.json` (names/types in the picker).
+  if (
+    parts.length >= 4 &&
+    parts[2] === "subagents" &&
+    (last.endsWith(".jsonl") || last.endsWith(".meta.json"))
+  ) {
     return path.join(parts[1], ...parts.slice(2));
   }
   return null;
+}
+
+/** Drive path of an archive file of a machine session. */
+function remoteArchivePath(machineId, archiveRel) {
+  return `archive/${machineId}/${String(archiveRel).split(path.sep).join("/")}`;
+}
+
+/**
+ * Path of a session archive file readable through the Drive mount (gzip or
+ * plain), or null. `archiveRel` is relative to the snapshot root.
+ */
+function mountedArchiveFile(machineId, archiveRel) {
+  if (!gdrive.isEnabled()) return null;
+  const base = gdrive.mountPath(remoteArchivePath(machineId, archiveRel));
+  if (!base) return null;
+  for (const candidate of [`${base}${store.GZ_SUFFIX}`, base]) {
+    try {
+      if (fs.statSync(candidate).isFile()) return candidate;
+    } catch {
+      /* not there */
+    }
+  }
+  return null;
+}
+
+/** Local snapshot files (relative to the snapshot root) of one session. */
+function localArchiveFiles(sessionId) {
+  const root = getTranscriptSnapshotDir();
+  const out = [];
+  for (const name of [`${sessionId}.jsonl`, `${sessionId}.jsonl${store.GZ_SUFFIX}`]) {
+    if (fs.existsSync(path.join(root, name))) out.push(name);
+  }
+  for (const abs of walkFiles(path.join(root, sessionId))) {
+    out.push(path.relative(root, abs));
+  }
+  return out;
+}
+
+/**
+ * Move a session's local archive to Drive: compress plain files, upload each
+ * file, verify it, and delete the local copy only after verification.
+ * Returns true when nothing of the session's archive is left only locally.
+ */
+async function uploadSessionArchive(machineId, sessionId) {
+  if (!gdrive.isEnabled()) return false;
+  const root = getTranscriptSnapshotDir();
+  let complete = true;
+  for (const rel of localArchiveFiles(sessionId)) {
+    let abs = path.join(root, rel);
+    if (abs.endsWith(".jsonl")) {
+      const c = await store.compressSnapshotFile(abs);
+      if (!c.ok) {
+        complete = false;
+        continue;
+      }
+      abs = `${abs}${store.GZ_SUFFIX}`;
+    }
+    const remote = remoteArchivePath(machineId, path.relative(root, abs));
+    if (await gdrive.uploadVerified(abs, remote)) {
+      fs.rmSync(abs, { force: true });
+    } else {
+      complete = false;
+    }
+  }
+  // Drop empty local session folders.
+  try {
+    for (const dir of [path.join(root, sessionId, "subagents"), path.join(root, sessionId)]) {
+      fs.rmSync(dir, { recursive: false, force: true });
+    }
+  } catch {
+    /* not empty / not there */
+  }
+  return complete;
 }
 
 /**
@@ -335,6 +472,10 @@ async function archiveSession(machineId, sessionId, files) {
     if (!archiveRel) continue; // meta / workflow files: derived data is in the DB
     const res = store.writeSnapshot({ root, sessionId, source: abs, relPath: archiveRel });
     const target = path.join(root, archiveRel);
+    if (!archiveRel.endsWith(".jsonl")) {
+      if (!fs.existsSync(target)) complete = false;
+      continue; // metadata stays plain
+    }
     if (fs.existsSync(target)) {
       const c = await store.compressSnapshotFile(target);
       if (!c.ok && c.reason !== "not-a-file") complete = false;
@@ -357,9 +498,14 @@ function restoreFromArchive(machineId, rel, abs, expectedSize) {
   const base = path.join(getTranscriptSnapshotDir(), archiveRel);
   try {
     let buf = null;
+    const remote = mountedArchiveFile(machineId, archiveRel);
     if (fs.existsSync(base)) buf = fs.readFileSync(base);
     else if (fs.existsSync(`${base}${store.GZ_SUFFIX}`)) {
       buf = store.readCompressedSync(`${base}${store.GZ_SUFFIX}`, expectedSize + 1);
+    } else if (remote) {
+      buf = remote.endsWith(store.GZ_SUFFIX)
+        ? store.readCompressedSync(remote, expectedSize + 1)
+        : fs.readFileSync(remote);
     }
     if (!buf || buf.length !== expectedSize) return null;
     fs.mkdirSync(path.dirname(abs), { recursive: true });
@@ -449,8 +595,83 @@ async function releaseSession(machineId, session, settings) {
   if (settings.archive_enabled) {
     const ok = await archiveSession(machineId, session.id, session.files);
     if (!ok) return 0; // never drop the only server copy on a failed archive
+    // With Drive, the mirror is freed only once Drive verifiably holds it.
+    if (gdrive.isEnabled() && !(await uploadSessionArchive(machineId, session.id))) return 0;
   }
   return freeSessionMirror(machineId, session.files);
+}
+
+/** Upload local archives of closed machine sessions that are not on Drive yet. */
+async function uploadPendingArchives() {
+  if (!gdrive.isEnabled()) return 0;
+  const rows = db
+    .prepare(
+      "SELECT id, machine_id FROM sessions WHERE machine_id IS NOT NULL AND status <> 'active'"
+    )
+    .all();
+  let uploaded = 0;
+  for (const row of rows) {
+    if (!localArchiveFiles(row.id).length) continue;
+    if (await uploadSessionArchive(row.machine_id, row.id)) uploaded++;
+  }
+  return uploaded;
+}
+
+/** Bytes of local archive files of machine sessions still waiting for Drive. */
+function pendingArchiveBytes() {
+  if (!gdrive.isEnabled()) return 0;
+  const root = getTranscriptSnapshotDir();
+  const ids = db
+    .prepare("SELECT id FROM sessions WHERE machine_id IS NOT NULL")
+    .all()
+    .map((r) => r.id);
+  let bytes = 0;
+  for (const id of ids) {
+    for (const rel of localArchiveFiles(id)) bytes += fileSize(path.join(root, rel));
+  }
+  return bytes;
+}
+
+// ── Database backups to Drive ─────────────────────────────────────────────
+
+/** Back up the SQLite database to Drive when due; prune old backups. */
+async function runDbBackup({ now = Date.now(), force = false } = {}) {
+  if (!gdrive.isEnabled()) return null;
+  const s = getGlobalSettings();
+  if (!(s.db_backup_hours > 0) && !force) return null;
+  const last = Date.parse(getState("last_db_backup_at") || "") || 0;
+  if (!force && now - last < s.db_backup_hours * 3600_000) return null;
+  const zlib = require("node:zlib");
+  const { pipeline } = require("node:stream/promises");
+  const dir = require("./claude-home").getDataDir();
+  const stamp = new Date(now).toISOString().slice(0, 16).replace(/[:T]/g, "-");
+  const tmp = path.join(dir, `.db-backup-${process.pid}.db`);
+  const gz = `${tmp}.gz`;
+  try {
+    await db.backup(tmp);
+    await pipeline(
+      fs.createReadStream(tmp),
+      zlib.createGzip({ level: 6 }),
+      fs.createWriteStream(gz)
+    );
+    const ok = await gdrive.uploadVerified(gz, `db-backups/${stamp}/dashboard.db.gz`);
+    if (ok) setState("last_db_backup_at", new Date(now).toISOString());
+    if (ok && s.db_backup_retention_days > 0) {
+      const cutoff = now - s.db_backup_retention_days * 86400_000;
+      for (const entry of await gdrive.listRemote("db-backups")) {
+        if (!entry.IsDir) continue;
+        const when = Date.parse(
+          entry.Name.replace(/^(\d{4}-\d{2}-\d{2})-(\d{2})-(\d{2})$/, "$1T$2:$3:00Z")
+        );
+        if (Number.isFinite(when) && when < cutoff)
+          await gdrive.purgeRemote(`db-backups/${entry.Name}`);
+      }
+    }
+    return ok;
+  } finally {
+    fs.rmSync(tmp, { force: true });
+    fs.rmSync(gz, { force: true });
+  }
 }
 
 function mirrorBytes(machineId) {
@@ -462,13 +683,28 @@ function mirrorBytes(machineId) {
  * archive expiry, then quotas. Returns a summary.
  */
 async function runSweep({ now = Date.now(), log = console } = {}) {
-  const summary = { archived: 0, released: 0, freedBytes: 0, expiredArchives: 0 };
+  const summary = {
+    archived: 0,
+    released: 0,
+    freedBytes: 0,
+    expiredArchives: 0,
+    uploaded: 0,
+    diskPressure: false,
+  };
+  if (gdrive.isEnabled()) summary.uploaded = await uploadPendingArchives();
+  diskCache = { at: 0, value: null };
+  // Below the free-disk floor every closed session is released early
+  // (archived + verified on Drive first), oldest first.
+  const pressure = belowDiskFloor();
+  summary.diskPressure = pressure;
   for (const machineId of machineIds()) {
     const s = getEffectiveSettings(machineId);
     for (const session of closedSessions(machineId, now)) {
-      const due = s.archive_enabled
-        ? session.idleMs >= s.archive_after_hours * 3600_000
-        : s.mirror_retention_days > 0 && session.idleMs >= s.mirror_retention_days * 86400_000;
+      const due =
+        (pressure && belowDiskFloor()) ||
+        (s.archive_enabled
+          ? session.idleMs >= s.archive_after_hours * 3600_000
+          : s.mirror_retention_days > 0 && session.idleMs >= s.mirror_retention_days * 86400_000);
       if (!due) continue;
       const freed = await releaseSession(machineId, session, s);
       if (freed > 0) {
@@ -478,12 +714,25 @@ async function runSweep({ now = Date.now(), log = console } = {}) {
       }
     }
     if (s.archive_retention_days > 0) {
-      summary.expiredArchives += expireArchives(machineId, s.archive_retention_days, now);
+      summary.expiredArchives += await expireArchives(machineId, s.archive_retention_days, now);
     }
     summary.freedBytes += await enforceMachineQuota(machineId, 0, now);
   }
   summary.freedBytes += await enforceTotalQuota(0, now);
-  if (summary.archived || summary.released || summary.expiredArchives) {
+  try {
+    await runDbBackup({ now });
+  } catch (err) {
+    log.warn?.(`[mirror-storage] database backup failed: ${err.message}`);
+  }
+  if (gdrive.isEnabled() && process.env.DASHBOARD_GDRIVE_ENV_BACKUPS) {
+    try {
+      await gdrive.copyDir(process.env.DASHBOARD_GDRIVE_ENV_BACKUPS, "backups");
+    } catch (err) {
+      log.warn?.(`[mirror-storage] backup folder copy failed: ${err.message}`);
+    }
+  }
+  diskCache = { at: 0, value: null };
+  if (summary.archived || summary.released || summary.expiredArchives || summary.uploaded) {
     log.log?.(
       `[mirror-storage] archived ${summary.archived}, released ${summary.released}, ` +
         `expired ${summary.expiredArchives} archive(s), freed ${Math.round(summary.freedBytes / 1048576)} MB`
@@ -492,8 +741,8 @@ async function runSweep({ now = Date.now(), log = console } = {}) {
   return summary;
 }
 
-/** Delete archives of a machine's closed sessions older than `days`. */
-function expireArchives(machineId, days, now = Date.now()) {
+/** Delete archives (local and on Drive) of a machine's closed sessions older than `days`. */
+async function expireArchives(machineId, days, now = Date.now()) {
   const cutoff = now - days * 86400_000;
   const rows = db
     .prepare(
@@ -504,7 +753,19 @@ function expireArchives(machineId, days, now = Date.now()) {
   if (!rows.length) return 0;
   const { deleteSnapshotsForSessions } = require("./snapshot-retention");
   const res = deleteSnapshotsForSessions(rows.map((r) => r.id));
-  return res.files;
+  let remote = 0;
+  if (gdrive.isEnabled()) {
+    for (const r of rows) {
+      try {
+        await gdrive.deleteRemote(remoteArchivePath(machineId, `${r.id}.jsonl${store.GZ_SUFFIX}`));
+        await gdrive.purgeRemote(remoteArchivePath(machineId, r.id));
+        remote++;
+      } catch {
+        /* retried on the next pass */
+      }
+    }
+  }
+  return res.files + remote;
 }
 
 /**
@@ -553,7 +814,19 @@ async function enforceTotalQuota(incoming = 0, now = Date.now()) {
  * `quota_action = evict` it frees space synchronously-enough for the next
  * retry (archiving runs async; the agent retries on its next tick).
  */
+let pressureSweep = null;
 function requestSpace(machineId, incoming) {
+  if (belowDiskFloor(incoming)) {
+    // Free disk first: archive + upload + release closed sessions now.
+    if (!pressureSweep) {
+      pressureSweep = runSweep()
+        .catch(() => {})
+        .finally(() => {
+          pressureSweep = null;
+        });
+    }
+    return;
+  }
   const s = getEffectiveSettings(machineId);
   if (s.quota_action !== "evict") return;
   enforceMachineQuota(machineId, incoming)
@@ -576,6 +849,18 @@ async function purgeMachineMirror(machineId) {
   return { sessions, freedBytes: freed };
 }
 
+/** Server-wide storage status for the Settings UI. */
+async function storageStatus() {
+  return {
+    disk: diskInfo(),
+    min_free_disk_gb: getGlobalSettings().min_free_disk_gb,
+    disk_pressure: belowDiskFloor(),
+    pending_upload_bytes: pendingArchiveBytes(),
+    last_db_backup_at: getState("last_db_backup_at"),
+    gdrive: await gdrive.status(),
+  };
+}
+
 /** Storage usage of a machine: mirror bytes and archived bytes of its sessions. */
 function machineUsage(machineId) {
   const ids = db
@@ -596,6 +881,11 @@ let timer = null;
 /** Start (or restart) the periodic sweep using the current `sweep_minutes`. */
 function startMirrorStorageSweep() {
   if (timer) clearTimeout(timer);
+  if (gdrive.isEnabled()) {
+    gdrive
+      .ensureLayout()
+      .catch((err) => console.warn(`[mirror-storage] Google Drive: ${err.message}`));
+  }
   const schedule = () => {
     const minutes = getGlobalSettings().sweep_minutes;
     timer = setTimeout(() => {
@@ -614,6 +904,12 @@ function stopMirrorStorageSweep() {
 }
 
 module.exports = {
+  belowDiskFloor,
+  diskInfo,
+  mountedArchiveFile,
+  runDbBackup,
+  storageStatus,
+  uploadPendingArchives,
   FIELDS,
   MACHINE_FIELDS,
   archiveRelFor,

@@ -154,9 +154,10 @@
 
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Archive, HardDrive, Play, Save, Trash2 } from "lucide-react";
+import { Archive, Cloud, Database, HardDrive, Play, Save, Trash2 } from "lucide-react";
 import { api } from "../lib/api";
-import type { MachineStorage, MirrorStorageSettings } from "../lib/types";
+import type { MachineStorage, MirrorStorageSettings, MirrorStorageStatus } from "../lib/types";
+import { timeAgo } from "../lib/format";
 import { Checkbox } from "./Checkbox";
 import { ConfirmModal } from "./ConfirmModal";
 
@@ -174,6 +175,9 @@ export const STORAGE_FIELDS: { key: Key; kind: "bool" | "num" | "action" }[] = [
   { key: "refetch_on_demand", kind: "bool" },
   { key: "max_file_mb", kind: "num" },
   { key: "sweep_minutes", kind: "num" },
+  { key: "min_free_disk_gb", kind: "num" },
+  { key: "db_backup_hours", kind: "num" },
+  { key: "db_backup_retention_days", kind: "num" },
 ];
 
 /** Human-readable byte count (B … TB). */
@@ -278,14 +282,109 @@ function FieldInput({
   );
 }
 
+/** Google Drive, disk, and database-backup status lines. */
+function StorageStatusPanel({
+  status,
+  onBackup,
+  busy,
+}: {
+  status: MirrorStorageStatus;
+  onBackup: () => void;
+  busy: boolean;
+}) {
+  const { t } = useTranslation("settings");
+  const g = status.gdrive;
+  const driveState = !g.enabled
+    ? t("machines.storage.driveOff")
+    : g.connected && g.mounted
+      ? t("machines.storage.driveOk")
+      : g.connected
+        ? t("machines.storage.driveNotMounted")
+        : t("machines.storage.driveDown", { error: g.error || "" });
+  const driveTone = !g.enabled
+    ? "text-gray-500"
+    : g.connected && g.mounted
+      ? "text-emerald-400"
+      : "text-red-400";
+  return (
+    <div className="grid grid-cols-1 md:grid-cols-3 gap-2 text-[11px]" data-testid="storage-status">
+      <div className="rounded-md bg-surface-2 px-3 py-2">
+        <div className="flex items-center gap-1.5 text-gray-300">
+          <Cloud className="w-3.5 h-3.5 text-gray-500" /> {t("machines.storage.drive")}
+        </div>
+        <div className={`mt-1 ${driveTone}`}>{driveState}</div>
+        {g.enabled && (
+          <div className="text-gray-500 mt-0.5">
+            {t("machines.storage.pendingUpload", {
+              size: formatStorageBytes(status.pending_upload_bytes),
+            })}
+            {g.last_upload_at
+              ? ` · ${t("machines.storage.lastUpload", { time: timeAgo(g.last_upload_at) })}`
+              : ""}
+          </div>
+        )}
+        {g.enabled && g.last_error && (
+          <div className="text-amber-400 mt-0.5 truncate" title={g.last_error}>
+            {t("machines.storage.lastError", { error: g.last_error })}
+          </div>
+        )}
+      </div>
+      <div className="rounded-md bg-surface-2 px-3 py-2">
+        <div className="flex items-center gap-1.5 text-gray-300">
+          <HardDrive className="w-3.5 h-3.5 text-gray-500" /> {t("machines.storage.disk")}
+        </div>
+        <div className={`mt-1 ${status.disk_pressure ? "text-red-400" : "text-gray-400"}`}>
+          {status.disk
+            ? t("machines.storage.diskFree", {
+                free: formatStorageBytes(status.disk.free_bytes),
+                total: formatStorageBytes(status.disk.total_bytes),
+              })
+            : "—"}
+        </div>
+        <div className="text-gray-500 mt-0.5">
+          {status.disk_pressure
+            ? t("machines.storage.diskPressure", { floor: status.min_free_disk_gb })
+            : t("machines.storage.diskFloor", { floor: status.min_free_disk_gb })}
+        </div>
+      </div>
+      <div className="rounded-md bg-surface-2 px-3 py-2">
+        <div className="flex items-center justify-between gap-2 text-gray-300">
+          <span className="flex items-center gap-1.5">
+            <Database className="w-3.5 h-3.5 text-gray-500" /> {t("machines.storage.dbBackup")}
+          </span>
+          {g.enabled && (
+            <button
+              type="button"
+              className="btn-ghost text-[11px]"
+              disabled={busy}
+              onClick={onBackup}
+            >
+              {t("machines.storage.backupNow")}
+            </button>
+          )}
+        </div>
+        <div className="mt-1 text-gray-400">
+          {!g.enabled
+            ? t("machines.storage.dbBackupNeedsDrive")
+            : status.last_db_backup_at
+              ? t("machines.storage.lastDbBackup", { time: timeAgo(status.last_db_backup_at) })
+              : t("machines.storage.noDbBackup")}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /** Server-wide storage policy form. */
 export function MirrorStoragePolicy({
   settings,
   totalUsage,
+  status,
   onSaved,
 }: {
   settings: MirrorStorageSettings;
   totalUsage: { mirror_bytes: number; archive_bytes: number };
+  status?: MirrorStorageStatus;
   onSaved: () => void;
 }) {
   const { t } = useTranslation("settings");
@@ -356,6 +455,25 @@ export function MirrorStoragePolicy({
           </button>
         </div>
       </div>
+      {status && (
+        <StorageStatusPanel
+          status={status}
+          busy={busy}
+          onBackup={() => {
+            setBusy(true);
+            api.machines
+              .dbBackup()
+              .then((r) =>
+                setMessage(
+                  r.ok ? t("machines.storage.backupDone") : t("machines.storage.backupFailed")
+                )
+              )
+              .then(onSaved)
+              .catch((err: Error) => setMessage(err.message))
+              .finally(() => setBusy(false));
+          }}
+        />
+      )}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
         {STORAGE_FIELDS.map((field) => (
           <div key={field.key}>

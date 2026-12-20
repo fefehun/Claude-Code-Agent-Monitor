@@ -807,6 +807,17 @@ router.get("/:id/transcripts", async (req, res) => {
   if (session.machine_id && mainPath) {
     subagentDirs.unshift(path.join(path.dirname(mainPath), req.params.id, "subagents"));
   }
+  if (session.machine_id && process.env.DASHBOARD_GDRIVE_MOUNT) {
+    subagentDirs.push(
+      path.join(
+        process.env.DASHBOARD_GDRIVE_MOUNT,
+        "archive",
+        session.machine_id,
+        req.params.id,
+        "subagents"
+      )
+    );
+  }
   for (let i = subagentDirs.length - 1; i >= 0; i--) {
     if (!scopeTranscriptPath(subagentDirs[i], session)) subagentDirs.splice(i, 1);
   }
@@ -1038,6 +1049,8 @@ function scopeTranscriptPath(p, session) {
   const inMirrors = isUnderDir(p, getMachinesDir());
   if (!session.machine_id) return inMirrors ? null : p;
   if (inMirrors) return isUnderDir(p, path.join(getMachinesDir(), session.machine_id)) ? p : null;
+  const driveMount = process.env.DASHBOARD_GDRIVE_MOUNT;
+  if (driveMount && isUnderDir(p, path.join(driveMount, "archive", session.machine_id))) return p;
   return isUnderDir(p, getTranscriptSnapshotDir()) ? p : null;
 }
 
@@ -1106,14 +1119,37 @@ function resolveSessionTranscriptPath(session, sessionId, agentId, runId) {
         ? session.transcript_path
         : null
     );
+    // Archived sessions: local snapshot, else the archive on Google Drive.
+    const storage = require("../lib/mirror-storage");
     if (agentId && agentId !== "main") {
       const subDir = main ? path.join(path.dirname(main), sessionId, "subagents") : null;
+      let archived = getSnapshotSubagentTranscriptPath(sessionId, agentId, runId);
+      if (!archived && process.env.DASHBOARD_GDRIVE_MOUNT) {
+        archived = scoped(
+          resolveAgentTranscriptInDir(
+            path.join(
+              process.env.DASHBOARD_GDRIVE_MOUNT,
+              "archive",
+              session.machine_id,
+              sessionId,
+              "subagents"
+            ),
+            agentId,
+            runId,
+            { allowCompressed: true }
+          )
+        );
+      }
       return pickMoreComplete(
         scoped(subDir ? resolveAgentTranscriptInDir(subDir, agentId, runId) : null),
-        getSnapshotSubagentTranscriptPath(sessionId, agentId, runId)
+        archived
       );
     }
-    return pickMoreComplete(main, getSnapshotTranscriptPath(sessionId));
+    return pickMoreComplete(
+      main,
+      getSnapshotTranscriptPath(sessionId) ||
+        storage.mountedArchiveFile(session.machine_id, `${sessionId}.jsonl`)
+    );
   }
   if (agentId && agentId !== "main") {
     return pickMoreComplete(

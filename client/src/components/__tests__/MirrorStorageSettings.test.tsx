@@ -151,6 +151,9 @@ const SETTINGS: MirrorStorageSettings = {
   refetch_on_demand: true,
   max_file_mb: 512,
   sweep_minutes: 60,
+  min_free_disk_gb: 20,
+  db_backup_hours: 24,
+  db_backup_retention_days: 30,
 };
 
 describe("MirrorStoragePolicy", () => {
@@ -197,6 +200,28 @@ describe("MirrorStoragePolicy", () => {
       "m-1",
       { storage: { archive_enabled: null, archive_after_hours: "2" } },
     ]);
+  });
+
+  it("shows Google Drive, disk, and backup status", () => {
+    render(
+      <MirrorStoragePolicy
+        settings={SETTINGS}
+        totalUsage={{ mirror_bytes: 0, archive_bytes: 0 }}
+        status={{
+          disk: { free_bytes: 10 * 1024 ** 3, total_bytes: 100 * 1024 ** 3 },
+          min_free_disk_gb: 20,
+          disk_pressure: true,
+          pending_upload_bytes: 2048,
+          last_db_backup_at: null,
+          gdrive: { enabled: true, connected: true, mounted: true, last_error: null },
+        }}
+        onSaved={() => {}}
+      />
+    );
+    expect(screen.getByText("Connected and mounted")).toBeInTheDocument();
+    expect(screen.getByText(/Waiting for upload: 2.0 KB/)).toBeInTheDocument();
+    expect(screen.getByText(/Below the 20 GB floor/)).toBeInTheDocument();
+    expect(screen.getByText("No backup yet")).toBeInTheDocument();
   });
 
   it("formats byte counts", () => {

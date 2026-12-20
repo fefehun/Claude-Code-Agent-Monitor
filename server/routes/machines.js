@@ -31,7 +31,7 @@ router.get("/", (_req, res) => {
 // GET  /api/machines/storage        policy, defaults, per-machine usage
 // PUT  /api/machines/storage        save global policy ({ key: value | null })
 // POST /api/machines/storage/sweep  run the archive / retention / quota pass now
-router.get("/storage", (_req, res) => {
+router.get("/storage", async (_req, res) => {
   const machines = agentHub.listMachines().map((m) => ({
     id: m.id,
     overrides: storage.machineOverrides(m.id),
@@ -48,6 +48,7 @@ router.get("/storage", (_req, res) => {
     ),
     machine_fields: storage.MACHINE_FIELDS,
     machines,
+    status: await storage.storageStatus(),
   });
 });
 
@@ -60,6 +61,20 @@ router.put("/storage", (req, res) => {
     return res
       .status(err.code === "EBADREQ" ? 400 : 500)
       .json({ error: { code: err.code || "EINTERNAL", message: err.message } });
+  }
+});
+
+router.post("/storage/db-backup", async (_req, res) => {
+  try {
+    const ok = await storage.runDbBackup({ force: true });
+    if (ok === null) {
+      return res
+        .status(409)
+        .json({ error: { code: "ENOGDRIVE", message: "Google Drive storage is not configured" } });
+    }
+    return res.status(ok ? 200 : 502).json({ ok });
+  } catch (err) {
+    return res.status(500).json({ error: { code: "EINTERNAL", message: err.message } });
   }
 });
 

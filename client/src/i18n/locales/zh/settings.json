@@ -726,7 +726,10 @@
         "quota_action": "达到配额时",
         "refetch_on_demand": "按需重新获取",
         "max_file_mb": "最大文件（MB）",
-        "sweep_minutes": "维护间隔（分钟）"
+        "sweep_minutes": "维护间隔（分钟）",
+        "min_free_disk_gb": "保留空闲磁盘（GB）",
+        "db_backup_hours": "数据库备份间隔（小时）",
+        "db_backup_retention_days": "数据库备份保留（天）"
       },
       "hints": {
         "archive_enabled": "保留已关闭会话的压缩副本，即使 Claude Code 在机器上删除了原始文件，对话仍可阅读。",
@@ -738,8 +741,30 @@
         "quota_action": "释放最旧的已关闭会话（可重新获取或从归档读取），或停止接收上传。",
         "refetch_on_demand": "打开已释放且未归档的会话时，请求该机器的 Agent 重新上传（若在线）。",
         "max_file_mb": "超过此大小的转录不会被镜像。",
-        "sweep_minutes": "执行归档、保留和配额的频率。"
-      }
+        "sweep_minutes": "执行归档、保留和配额的频率。",
+        "min_free_disk_gb": "低于此值时，已关闭的会话会提前归档并上传；最后手段是暂停机器上传（机器会保留其数据）。0 = 关闭。",
+        "db_backup_hours": "数据库备份到 Google Drive 的频率。0 = 关闭。",
+        "db_backup_retention_days": "较旧的数据库备份会从 Google Drive 删除。0 = 全部保留。"
+      },
+      "drive": "Google Drive",
+      "driveOff": "未配置",
+      "driveOk": "已连接并已挂载",
+      "driveNotMounted": "已连接，文件夹未挂载",
+      "driveDown": "无法访问：{{error}}",
+      "pendingUpload": "等待上传：{{size}}",
+      "lastUpload": "最后上传 {{time}}",
+      "lastError": "最后错误：{{error}}",
+      "disk": "此服务器的磁盘",
+      "diskFree": "{{total}} 中空闲 {{free}}",
+      "diskFloor": "保持空闲：至少 {{floor}} GB",
+      "diskPressure": "低于 {{floor}} GB 下限：正在释放空间，上传可能暂停",
+      "dbBackup": "数据库备份",
+      "backupNow": "立即备份",
+      "dbBackupNeedsDrive": "需要 Google Drive",
+      "lastDbBackup": "最后备份 {{time}}",
+      "noDbBackup": "尚无备份",
+      "backupDone": "数据库已备份到 Google Drive。",
+      "backupFailed": "数据库备份失败；请查看最后错误。"
     }
   }
 }

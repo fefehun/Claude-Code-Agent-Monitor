@@ -2760,6 +2760,8 @@ export const api = {
         "/machines/storage/sweep",
         { method: "POST" }
       ),
+    /** POST /api/machines/storage/db-backup - back the database up to Google Drive now. */
+    dbBackup: () => request<{ ok: boolean }>("/machines/storage/db-backup", { method: "POST" }),
     /** POST /api/machines/:id/purge-mirror - free every closed session's mirror now. */
     purgeMirror: (id: string) =>
       request<{ ok: boolean; sessions: number; freedBytes: number }>(

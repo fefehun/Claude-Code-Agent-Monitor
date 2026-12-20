@@ -236,6 +236,23 @@ const paths = {
       },
     },
   },
+  "/api/machines/storage/db-backup": {
+    post: {
+      tags: ["Machines"],
+      summary: "Back the database up to Google Drive now",
+      description:
+        "Writes a consistent SQLite backup, gzips it, uploads it to Drive `db-backups/<date>/dashboard.db.gz`, verifies size and MD5, and prunes backups older than db_backup_retention_days.",
+      operationId: "backupDatabaseToDrive",
+      responses: {
+        200: { description: "{ ok: true }" },
+        409: {
+          description: "Google Drive storage is not configured (code ENOGDRIVE).",
+          content: { "application/json": { schema: ERROR } },
+        },
+        502: { description: "{ ok: false } — upload or verification failed" },
+      },
+    },
+  },
   "/api/machines/storage/sweep": {
     post: {
       tags: ["Machines"],

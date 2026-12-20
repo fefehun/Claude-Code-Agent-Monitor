@@ -726,7 +726,10 @@
         "quota_action": "At the quota",
         "refetch_on_demand": "Re-fetch on demand",
         "max_file_mb": "Largest file (MB)",
-        "sweep_minutes": "Maintenance every (minutes)"
+        "sweep_minutes": "Maintenance every (minutes)",
+        "min_free_disk_gb": "Keep free disk (GB)",
+        "db_backup_hours": "Database backup every (hours)",
+        "db_backup_retention_days": "Keep database backups (days)"
       },
       "hints": {
         "archive_enabled": "Keep a compressed copy of closed sessions, so conversations stay readable after Claude Code deletes the originals on the machine.",
@@ -738,8 +741,30 @@
         "quota_action": "Free the oldest closed sessions (they can be re-fetched or read from the archive), or stop accepting uploads.",
         "refetch_on_demand": "Opening a freed, unarchived session asks the machine's agent to upload it again (if it is online).",
         "max_file_mb": "Transcripts larger than this are not mirrored.",
-        "sweep_minutes": "How often archiving, retention, and quotas are applied."
-      }
+        "sweep_minutes": "How often archiving, retention, and quotas are applied.",
+        "min_free_disk_gb": "Below this, closed sessions are archived and uploaded early, and as a last resort machine uploads pause (machines keep their data). 0 = off.",
+        "db_backup_hours": "How often the database is backed up to Google Drive. 0 = off.",
+        "db_backup_retention_days": "Older database backups are deleted from Google Drive. 0 = keep all."
+      },
+      "drive": "Google Drive",
+      "driveOff": "Not configured",
+      "driveOk": "Connected and mounted",
+      "driveNotMounted": "Connected, folder not mounted",
+      "driveDown": "Unreachable: {{error}}",
+      "pendingUpload": "Waiting for upload: {{size}}",
+      "lastUpload": "last upload {{time}}",
+      "lastError": "Last error: {{error}}",
+      "disk": "Disk of this server",
+      "diskFree": "{{free}} free of {{total}}",
+      "diskFloor": "Kept free: at least {{floor}} GB",
+      "diskPressure": "Below the {{floor}} GB floor: freeing space, uploads may pause",
+      "dbBackup": "Database backup",
+      "backupNow": "Back up now",
+      "dbBackupNeedsDrive": "Needs Google Drive",
+      "lastDbBackup": "Last backup {{time}}",
+      "noDbBackup": "No backup yet",
+      "backupDone": "Database backed up to Google Drive.",
+      "backupFailed": "Database backup failed; see the last error."
     }
   }
 }

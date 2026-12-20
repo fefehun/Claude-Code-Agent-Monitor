@@ -726,7 +726,10 @@
         "quota_action": "Al alcanzar la cuota",
         "refetch_on_demand": "Volver a obtener bajo demanda",
         "max_file_mb": "Archivo más grande (MB)",
-        "sweep_minutes": "Mantenimiento cada (minutos)"
+        "sweep_minutes": "Mantenimiento cada (minutos)",
+        "min_free_disk_gb": "Mantener disco libre (GB)",
+        "db_backup_hours": "Copia de la base de datos cada (horas)",
+        "db_backup_retention_days": "Conservar copias de la base de datos (días)"
       },
       "hints": {
         "archive_enabled": "Conserva una copia comprimida de las sesiones cerradas para que las conversaciones sigan legibles después de que Claude Code borre los originales en la máquina.",
@@ -738,8 +741,30 @@
         "quota_action": "Liberar las sesiones cerradas más antiguas (se pueden volver a obtener o leer del archivo) o dejar de aceptar subidas.",
         "refetch_on_demand": "Abrir una sesión liberada y no archivada pide al agente de la máquina que la suba de nuevo (si está en línea).",
         "max_file_mb": "Las transcripciones mayores no se replican.",
-        "sweep_minutes": "Con qué frecuencia se aplican el archivado, la retención y las cuotas."
-      }
+        "sweep_minutes": "Con qué frecuencia se aplican el archivado, la retención y las cuotas.",
+        "min_free_disk_gb": "Por debajo de esto, las sesiones cerradas se archivan y suben antes, y como último recurso se pausan las subidas de las máquinas (las máquinas conservan sus datos). 0 = desactivado.",
+        "db_backup_hours": "Frecuencia de la copia de la base de datos en Google Drive. 0 = desactivado.",
+        "db_backup_retention_days": "Las copias más antiguas se eliminan de Google Drive. 0 = conservar todas."
+      },
+      "drive": "Google Drive",
+      "driveOff": "No configurado",
+      "driveOk": "Conectado y montado",
+      "driveNotMounted": "Conectado, carpeta sin montar",
+      "driveDown": "Inaccesible: {{error}}",
+      "pendingUpload": "Pendiente de subir: {{size}}",
+      "lastUpload": "última subida {{time}}",
+      "lastError": "Último error: {{error}}",
+      "disk": "Disco de este servidor",
+      "diskFree": "{{free}} libres de {{total}}",
+      "diskFloor": "Se mantiene libre: al menos {{floor}} GB",
+      "diskPressure": "Por debajo del mínimo de {{floor}} GB: liberando espacio, las subidas pueden pausarse",
+      "dbBackup": "Copia de la base de datos",
+      "backupNow": "Copiar ahora",
+      "dbBackupNeedsDrive": "Requiere Google Drive",
+      "lastDbBackup": "Última copia {{time}}",
+      "noDbBackup": "Aún no hay copias",
+      "backupDone": "Base de datos copiada en Google Drive.",
+      "backupFailed": "Falló la copia de la base de datos; revisa el último error."
     }
   }
 }

@@ -323,6 +323,7 @@ export function MachinesSettings() {
             }),
             { mirror_bytes: 0, archive_bytes: 0 }
           )}
+          status={storage.status}
           onSaved={loadStorage}
         />
       )}

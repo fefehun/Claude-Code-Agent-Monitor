@@ -30,10 +30,17 @@ function maxFileBytes() {
 
 /**
  * Quota check for `incoming` new bytes. Returns null when the write fits, or
- * the refusal code: `QUOTA_RETRY` when the policy evicts old sessions (space
+ * the refusal code: `DISK_LOW` below the host's free-disk floor, `QUOTA_RETRY` when the policy evicts old sessions (space
  * is being freed; the agent retries) or `QUOTA` when uploads simply stop.
  */
 function quotaRefusal(machineId, incoming) {
+  // The host's free-disk floor comes first: never fill this disk. Space is
+  // freed by archiving closed sessions (to Drive when configured); the agent
+  // keeps its data and retries (`DISK_LOW` is not a permanent refusal).
+  if (incoming > 0 && storage().belowDiskFloor(incoming)) {
+    storage().requestSpace(machineId, incoming);
+    return "DISK_LOW";
+  }
   const s = storage().getEffectiveSettings(machineId);
   const GB = 1024 * 1024 * 1024;
   const over =

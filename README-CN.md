@@ -667,6 +667,13 @@ flowchart LR
 | `DASHBOARD_MIRROR_QUOTA_ACTION` | `evict` | 达到配额时的默认操作：`evict`（释放最旧的已关闭会话）或 `stop`（停止上传）。 |
 | `DASHBOARD_MIRROR_REFETCH` | `1` | 打开已释放且未归档的会话时，是否从其 Agent 重新获取的默认开关。 |
 | `DASHBOARD_MIRROR_SWEEP_MINUTES` | `60` | 镜像维护的默认间隔（分钟）。 |
+| `DASHBOARD_MIN_FREE_DISK_GB` | `20` | 仪表盘始终保留的空闲磁盘空间：低于该值时，已关闭会话会被提前归档，作为最后手段还会暂停机器上传（`0` = 关闭）。 |
+| `DASHBOARD_DB_BACKUP_HOURS` / `DASHBOARD_DB_BACKUP_RETENTION_DAYS` | `24` / `30` | 备份数据库到 Google Drive：间隔（小时）和保留天数（`0` = 关闭 / 全部保留）。 |
+| `DASHBOARD_GDRIVE_RC_URL` | 未设置 | Google Drive sidecar 的 rclone 远程控制 URL；设置后启用 Drive 存储层。 |
+| `DASHBOARD_GDRIVE_RC_USER` / `DASHBOARD_GDRIVE_RC_PASS_FILE` | `ccam` / 未设置 | rclone 远程控制 API 的凭据。 |
+| `DASHBOARD_GDRIVE_MOUNT` | 未设置 | Drive 文件夹在仪表盘内的（只读）挂载位置，用于读取归档。 |
+| `DASHBOARD_GDRIVE_DATA_DIR` | `/data` | rclone 容器所见的仪表盘数据目录（上传来源）。 |
+| `DASHBOARD_GDRIVE_ENV_BACKUPS` | 未设置 | 每次维护时复制到 Drive `backups/` 的文件夹（以 rclone 所见路径为准）。 |
 | `DASHBOARD_AGENT_MAX_MACHINES` | `200` | 已注册机器的最大数量。 |
 | `CCAM_STATE_DIR` | `~/.ccam/machines` | 被监控机器保存 CCAM 机器 ID、密钥和 Agent 锁的位置。 |
 | `CCAM_AGENT_TOKEN` / `CCAM_AGENT_TOKEN_FILE` | 未设置 | `ccam-agent` 凭据（即仪表盘的 `DASHBOARD_AGENT_TOKEN`）。 |
@@ -1626,6 +1633,8 @@ Agent 以经过偏移量校验的追加方式，将该机器的 Claude Code `pro
 **设置 → 机器** 列出每台机器及其 Agent 状态、存活进程数和权限。远程 Agent 配置写入和运行启动需要同时开启该机器在仪表盘上的开关和 Agent 自身的选择加入（VS Code 中为 `agent.allowWrite` / `agent.allowRun`，`ccam-agent` 为 `--allow-write` / `--allow-run`）。**同步历史** 会上传并导入较早的会话，**吊销** 会断开机器连接，而 **在编辑器中打开的链接** 模板（例如 `vscode://vscode-remote/ssh-remote+host{path}`）可打开远程会话文件夹。Agent 配置和运行页面会新增机器选择器。
 
 **镜像存储。** 仪表盘中的副本只是缓存，绝非唯一副本：各机器上的原始文件只会被读取。已关闭的会话在 `archive_after_hours`（默认 24）后会被压缩归档到 Transcript 快照存储中，并释放其镜像，因此即使 Claude Code 删除了机器上的旧 Transcript（`cleanupPeriodDays`），对话仍可阅读。未启用归档时，已关闭会话的镜像会在 `mirror_retention_days` 后释放，并在有人打开该会话时从 Agent 重新获取。每台机器配额和总配额会释放最旧的已关闭会话（或停止上传）。所有值都在 **设置 → 机器 → 镜像存储** 中设置（全局生效，支持按机器覆盖，并提供“立即释放镜像”操作），默认取自 `DASHBOARD_MIRROR_*` / `DASHBOARD_AGENT_MAX_*` 环境变量。活跃会话绝不会被归档或释放。
+
+**Google Drive 存储层。** 借助 rclone sidecar（`rclone mount` + 远程控制 API，是唯一拥有 FUSE 权限的容器），归档将存放在 Google Drive 上，而不是本主机的磁盘上：`archive/<machine>/…`（压缩的会话）、`db-backups/<date>/dashboard.db.gz`（每 `db_backup_hours` 一次的数据库备份）以及 `backups/`（部署备份）。归档通过 API 上传，并在删除任何本地副本之前按大小和 MD5 校验；对话页面通过只读挂载并借助有上限的 rclone 缓存读取它们。空闲磁盘下限（`min_free_disk_gb`，默认 20 GB）会提前归档并上传已关闭的会话，作为最后手段还会暂停机器上传，从而确保本主机磁盘永远不会被占满——Agent 会保留其数据并在之后继续上传，因此不会丢失任何内容。SQLite 数据库仍保存在本地磁盘上。设置页面会显示 Drive 连接状态、等待上传的数据、空闲磁盘空间以及最近一次数据库备份。
 
 > [!NOTE]
 > 最近两天内修改过的会话会自动镜像（`agent.backfillDays` / `--backfill-days`）；可用 `agent.projects` / `--project` 将镜像限制到所选项目，超过 `agent.maxFileMb` / `--max-file-mb`（默认 512 MB）的文件会被跳过。每个 Claude 主目录只运行一个 Agent；其他 VS Code 窗口处于待命状态。远程运行只接受运行页面自身的参数（绝不接受 `bypassPermissions`），Agent 配置从不提供 `.credentials.json`，已吊销的机器会一直保留在列表中，直到被恢复。

@@ -2397,6 +2397,35 @@ export interface MirrorStorageSettings {
   max_file_mb: number;
   /** Minutes between maintenance passes. */
   sweep_minutes: number;
+  /** Free disk the dashboard always keeps on its host, in GB (0 = off). */
+  min_free_disk_gb: number;
+  /** Hours between database backups to Google Drive (0 = off). */
+  db_backup_hours: number;
+  /** Days database backups are kept on Google Drive (0 = forever). */
+  db_backup_retention_days: number;
+}
+
+/** Google Drive tier status (server/lib/gdrive.js). */
+export interface GDriveStatus {
+  enabled: boolean;
+  connected?: boolean;
+  mounted?: boolean;
+  error?: string | null;
+  last_upload_at?: string | null;
+  last_error?: string | null;
+  last_error_at?: string | null;
+  uploads?: number;
+  failures?: number;
+}
+
+/** Server-wide storage status shown with the policy. */
+export interface MirrorStorageStatus {
+  disk: { free_bytes: number; total_bytes: number } | null;
+  min_free_disk_gb: number;
+  disk_pressure: boolean;
+  pending_upload_bytes: number;
+  last_db_backup_at: string | null;
+  gdrive: GDriveStatus;
 }
 
 /** Storage view of one machine. */
@@ -2412,6 +2441,7 @@ export interface MirrorStorageResponse {
   settings: MirrorStorageSettings;
   machine_fields: (keyof MirrorStorageSettings)[];
   machines: (MachineStorage & { id: string })[];
+  status?: MirrorStorageStatus;
 }
 
 /** `machine_removed` WebSocket payload: the forgotten machine's id. */
