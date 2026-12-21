@@ -39,6 +39,7 @@ const {
 } = require("./lib/security");
 
 const sessionsRouter = require("./routes/sessions");
+const sessionInputRouter = require("./routes/session-input");
 const agentsRouter = require("./routes/agents");
 const eventsRouter = require("./routes/events");
 const statsRouter = require("./routes/stats");
@@ -107,6 +108,7 @@ function createApp() {
   app.use("/api", tokenGuard);
   app.use("/api/hooks", hookGuard);
 
+  app.use("/api/sessions", sessionInputRouter);
   app.use("/api/sessions", sessionsRouter);
   app.use("/api/agents", agentsRouter);
   app.use("/api/events", eventsRouter);

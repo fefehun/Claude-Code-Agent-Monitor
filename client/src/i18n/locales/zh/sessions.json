@@ -88,5 +88,26 @@
     "transcript": {
       "loadOlder": "↑ 加载更早的消息"
     }
+  },
+  "input": {
+    "placeholder": "给 {{name}} 发消息…",
+    "send": "发送",
+    "sending": "正在发送…",
+    "hint": "将输入到 {{machine}} 上该会话的终端。Enter 发送，Shift+Enter 换行。",
+    "waitBusy": "会话正在工作。只要此页面保持打开，会话一结束就会发送您的消息。",
+    "cancelWait": "取消",
+    "reason": {
+      "EBUSY": "会话正在工作。",
+      "EWAITING": "会话正在终端中等待回答，请先在那里回答。",
+      "ENOTERMINAL": "该会话的终端未在此机器的 VS Code 窗口中打开。",
+      "ENOTRUNNING": "会话未在运行。",
+      "ENOAGENT": "机器离线。",
+      "EAMBIGUOUS": "该会话在多个进程中运行，因此无法发送消息。",
+      "other": "目前无法发送消息。"
+    },
+    "delivered": "已送达。",
+    "deliveredExtra": "已送达，但终端输入框中原有的文字也一并发送了。",
+    "unconfirmed": "未确认：消息没有出现在对话中。再次发送前请检查终端。",
+    "failed": "未发送：{{message}}"
   }
 }

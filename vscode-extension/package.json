@@ -2,7 +2,7 @@
   "name": "claude-code-agent-monitor",
   "displayName": "Claude Code Agent Monitor (fefehun)",
   "description": "Professional integrated dashboard for monitoring Claude Code AI agent activity, token usage, and costs directly in VS Code.",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "publisher": "fefehun",
   "engines": {
     "vscode": "^1.75.0"
@@ -199,6 +199,16 @@
           "scope": "machine",
           "markdownDescription": "How often (seconds) the Monitor Control Center and the status bar refresh from the dashboard. A hidden Control Center is not refreshed; analytics refresh at most every 30 s.",
           "order": 13
+        },
+        "claudeCodeAgentMonitor.remoteInput.sessions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "scope": "machine",
+          "markdownDescription": "Names of the running Claude Code sessions on this machine that accept messages typed on the dashboard, one per line. `*` matches anything, e.g. `*workspace-manager`. Empty (default) = none.\n\n**Security:** whoever can use the dashboard can then instruct these sessions. A session started with `--dangerously-skip-permissions` runs such instructions without asking.",
+          "order": 14
         }
       }
     },

@@ -99,6 +99,72 @@ const notFound = {
 };
 
 const paths = {
+  "/api/sessions/{id}/input": {
+    get: {
+      tags: ["Sessions"],
+      summary: "Can a running machine session be messaged",
+      description:
+        "Asks the session's machine whether it accepts dashboard messages for this running session (extension setting `remoteInput.sessions`) and whether its prompt is free. `reason` explains `ready: false`: EBUSY, EWAITING, ENOTERMINAL, ENOTRUNNING, EAMBIGUOUS, EINPUTDISABLED, ENOAGENT, ENOTOKEN, EUNSUPPORTED.",
+      operationId: "getSessionInputState",
+      parameters: [{ $ref: "#/components/parameters/SessionIdPath" }],
+      responses: {
+        200: {
+          description: "State",
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                properties: {
+                  allowed: { type: "boolean" },
+                  ready: { type: "boolean" },
+                  reason: { type: "string", nullable: true },
+                },
+              },
+            },
+          },
+        },
+        404: { description: "Session not found" },
+      },
+    },
+    post: {
+      tags: ["Sessions"],
+      summary: "Send a message to a running machine session",
+      description:
+        "The machine's VS Code extension types the text into the session's terminal and submits it. `delivered` is true only once the message appeared in the session transcript; `exact` is false when text already in the terminal input went along. Requires a dashboard token to be configured (403 ENOTOKEN). Refused while the session works (409 EBUSY) or has a dialog open (409 EWAITING).",
+      operationId: "sendSessionInput",
+      parameters: [{ $ref: "#/components/parameters/SessionIdPath" }],
+      requestBody: {
+        required: true,
+        content: {
+          "application/json": {
+            schema: {
+              type: "object",
+              required: ["text"],
+              properties: { text: { type: "string", maxLength: 10000 } },
+            },
+          },
+        },
+      },
+      responses: {
+        200: {
+          description: "Typed and submitted",
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                properties: { delivered: { type: "boolean" }, exact: { type: "boolean" } },
+              },
+            },
+          },
+        },
+        400: { description: "Empty, oversized, or command-like text; or not a machine session" },
+        403: { description: "Not allowed on the machine, or no dashboard token configured" },
+        404: { description: "Session not found" },
+        409: { description: "Busy, waiting for an answer, or no reachable terminal" },
+        503: { description: "The machine is offline" },
+      },
+    },
+  },
   "/api/machines": {
     get: {
       tags: ["Machines"],

@@ -30,6 +30,8 @@ const {
   resolveTarget,
 } = require("./connection");
 const { AgentHost, AGENT_TOKEN_SECRET_KEY } = require("./agent-host");
+const { resolveClaudeDirs } = require("./hook-installer");
+const { SessionInput } = require("./session-input");
 
 /** The original extension this fork replaces (same command / view / setting ids). */
 const LEGACY_EXTENSION_ID = "hoangsonw.claude-code-agent-monitor";
@@ -253,7 +255,25 @@ function activate(context) {
     () => setDashboardToken(true)
   );
 
-  agentHost = new AgentHost(vscode, context, outputChannel);
+  // Every window serves its own terminals; the agent's window uses them all.
+  const inputConfig = (key, fallback) =>
+    vscode.workspace.getConfiguration(SETTINGS_SECTION).get(key, fallback);
+  const sessionInput = new SessionInput(vscode, {
+    claudeDirs: () => resolveClaudeDirs(inputConfig("claudeDirs", [])),
+    patterns: () => {
+      const names = inputConfig("remoteInput.sessions", []);
+      return Array.isArray(names) ? names : [];
+    },
+    log: (line) => outputChannel.appendLine(`[input] ${line}`),
+  });
+  try {
+    sessionInput.listen();
+  } catch (err) {
+    outputChannel.appendLine(`[input] window socket unavailable: ${err.message}`);
+  }
+  context.subscriptions.push({ dispose: () => sessionInput.dispose() });
+
+  agentHost = new AgentHost(vscode, context, outputChannel, sessionInput);
   agentHost.reconcile();
   // The Control Center shows this machine's sessions by default.
   statusProvider.selfMachines = () => (agentHost ? agentHost.machines() : []);

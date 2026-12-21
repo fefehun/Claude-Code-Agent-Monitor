@@ -193,6 +193,7 @@ class CcamAgent extends EventEmitter {
       uploader: this.uploader,
       drain: () => this._drain(),
       capabilities: this.capabilities,
+      sessionInput: opts.sessionInput || null,
     });
     this.streamHandlers = createStreamHandlers({ capabilities: this.capabilities });
     this._pumping = false;

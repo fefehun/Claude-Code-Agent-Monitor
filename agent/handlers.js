@@ -97,6 +97,8 @@ function fileContains(file, needles) {
  * @param {import('./uploader').Uploader} ctx.uploader
  * @param {() => Promise<void>} ctx.drain Upload until nothing is pending.
  * @param {{write: boolean, run: boolean}} ctx.capabilities
+ * @param {{status: Function, send: Function}|null} [ctx.sessionInput] Types
+ *   messages into running sessions; only the VS Code extension provides it.
  */
 function createHandlers(ctx) {
   const requireRun = () => {
@@ -160,6 +162,20 @@ function createHandlers(ctx) {
         };
       }
       return runCcConfigOp(op, { query: query || {}, body: body || {} });
+    },
+
+    // Which sessions accept messages is decided on this machine (extension
+    // setting remoteInput.sessions); the dashboard cannot widen it.
+    async "session.input.status"({ session_id: sessionId }) {
+      if (!ctx.sessionInput) return { allowed: false, ready: false, reason: "EUNSUPPORTED" };
+      return ctx.sessionInput.status(sessionId);
+    },
+
+    async "session.input.send"({ session_id: sessionId, text }) {
+      if (!ctx.sessionInput) {
+        throw fail("EINPUTDISABLED", "this machine does not accept session messages", 403);
+      }
+      return ctx.sessionInput.send(sessionId, text);
     },
 
     async "run.binary"() {

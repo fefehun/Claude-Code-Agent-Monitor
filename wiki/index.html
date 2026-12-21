@@ -5084,11 +5084,19 @@ ccam-export all --output backup.json</code></pre>
                         </p>
                     </div>
                     <!-- Component 6 -->
-                    <div class="t-step" style="margin-bottom: 0; position: relative;">
+                    <div class="t-step" style="margin-bottom: 32px; position: relative;">
                         <div style="position: absolute; left: -31px; top: 4px; width: 13px; height: 13px; background: var(--bg-card); border: 2px solid var(--accent); border-radius: 50%;"></div>
                         <div class="t-label" style="font-weight: 600; color: #fff; font-size: 16px; margin-bottom: 8px;">Machine Filter</div>
                         <p style="font-size: 14px; color: var(--text-muted); margin: 0; line-height: 1.6;">
                             Every machine's sessions carry a chip with the machine's name, and a <b>Machine</b> picker in the dashboard sidebar and in this Control Center narrows stats and sessions to one machine, the dashboard host, or all machines (<code>?sources=machine:&lt;id&gt;</code>).
+                        </p>
+                    </div>
+                    <!-- Component 7 -->
+                    <div class="t-step" style="margin-bottom: 0; position: relative;">
+                        <div style="position: absolute; left: -31px; top: 4px; width: 13px; height: 13px; background: var(--bg-card); border: 2px solid var(--accent); border-radius: 50%;"></div>
+                        <div class="t-label" style="font-weight: 600; color: #fff; font-size: 16px; margin-bottom: 8px;">Messages to Sessions</div>
+                        <p style="font-size: 14px; color: var(--text-muted); margin: 0; line-height: 1.6;">
+                            A machine can let the dashboard write to selected running sessions, for example a permanent workspace manager. Names listed in <code>remoteInput.sessions</code> get a message field in the Conversation tab, and the extension types the text into the session's own terminal: never while Claude works or asks something, and "delivered" only once it appears in the conversation.
                         </p>
                     </div>
                 </div>
@@ -7373,7 +7381,7 @@ npm run install-hooks</code></pre>
     <!-- Body-content translations — must load before script.js so the
          i18n engine sees window.__WIKI_CONTENT_I18N. Both are deferred, so they
          run in document order. -->
-    <script src="i18n-content.js?v=131" defer></script>
+    <script src="i18n-content.js?v=132" defer></script>
     <script src="script.js?v=59" defer></script>
     <script>
       (function () {

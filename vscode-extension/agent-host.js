@@ -55,8 +55,9 @@ const STATE_ICON = {
 };
 
 class AgentHost {
-  constructor(vscode, context, output) {
+  constructor(vscode, context, output, sessionInput = null) {
     this.vscode = vscode;
+    this.sessionInput = sessionInput;
     this.context = context;
     this.output = output;
     this.agents = [];
@@ -174,6 +175,7 @@ class AgentHost {
         projects: Array.isArray(s.projects) ? s.projects : [],
         maxFileMb: Number.isFinite(s.maxFileMb) ? s.maxFileMb : 512,
         exportClaudeHome: seen.size === 1,
+        sessionInput: this.sessionInput,
         log: (line) => this.log(`${home}: ${line}`),
       });
       let last = "";

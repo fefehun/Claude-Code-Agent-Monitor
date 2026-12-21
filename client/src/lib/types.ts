@@ -82,6 +82,8 @@
  *   changing its name, shape, or timing.
  * - `ErrorPropagationData` (interface) — exported contract; search downstream imports and tests
  *   before changing its name, shape, or timing.
+ * - `GDriveStatus` (interface) — exported contract; search downstream imports and tests before
+ *   changing its name, shape, or timing.
  * - `GptModelPricing` (interface) — exported contract; search downstream imports and tests before
  *   changing its name, shape, or timing.
  * - `ImportProgressMessage` (interface) — exported contract; search downstream imports and tests
@@ -103,6 +105,8 @@
  * - `MirrorStorageResponse` (interface) — exported contract; search downstream imports and tests
  *   before changing its name, shape, or timing.
  * - `MirrorStorageSettings` (interface) — exported contract; search downstream imports and tests
+ *   before changing its name, shape, or timing.
+ * - `MirrorStorageStatus` (interface) — exported contract; search downstream imports and tests
  *   before changing its name, shape, or timing.
  * - `ModelDelegationData` (interface) — exported contract; search downstream imports and tests
  *   before changing its name, shape, or timing.
@@ -133,6 +137,10 @@
  * - `SessionComplexityItem` (interface) — exported contract; search downstream imports and tests
  *   before changing its name, shape, or timing.
  * - `SessionDrillIn` (interface) — exported contract; search downstream imports and tests before
+ *   changing its name, shape, or timing.
+ * - `SessionInputResult` (interface) — exported contract; search downstream imports and tests
+ *   before changing its name, shape, or timing.
+ * - `SessionInputState` (interface) — exported contract; search downstream imports and tests before
  *   changing its name, shape, or timing.
  * - `SessionStats` (interface) — exported contract; search downstream imports and tests before
  *   changing its name, shape, or timing.
@@ -264,6 +272,8 @@
  *   focused test selection.
  * - `ErrorPropagationData` (interface) — top-level declaration that helps orient code review and
  *   focused test selection.
+ * - `GDriveStatus` (interface) — top-level declaration that helps orient code review and focused
+ *   test selection.
  * - `GptModelPricing` (interface) — top-level declaration that helps orient code review and focused
  *   test selection.
  * - `ImportProgressMessage` (interface) — top-level declaration that helps orient code review and
@@ -285,6 +295,8 @@
  * - `MirrorStorageResponse` (interface) — top-level declaration that helps orient code review and
  *   focused test selection.
  * - `MirrorStorageSettings` (interface) — top-level declaration that helps orient code review and
+ *   focused test selection.
+ * - `MirrorStorageStatus` (interface) — top-level declaration that helps orient code review and
  *   focused test selection.
  * - `ModelDelegationData` (interface) — top-level declaration that helps orient code review and
  *   focused test selection.
@@ -316,6 +328,10 @@
  *   focused test selection.
  * - `SessionDrillIn` (interface) — top-level declaration that helps orient code review and focused
  *   test selection.
+ * - `SessionInputResult` (interface) — top-level declaration that helps orient code review and
+ *   focused test selection.
+ * - `SessionInputState` (interface) — top-level declaration that helps orient code review and
+ *   focused test selection.
  * - `SessionStats` (interface) — top-level declaration that helps orient code review and focused
  *   test selection.
  * - `SessionStatus` (type) — top-level declaration that helps orient code review and focused test
@@ -1089,6 +1105,23 @@ export type EffectiveSessionStatus = SessionStatus | typeof AWAITING_STATUS;
  * appear on responses whose query attaches them, and the transient
  * `awaiting_input_since` overlay used to render the "Waiting" badge.
  */
+export interface SessionInputState {
+  /** The machine accepts dashboard messages for this session. */
+  allowed: boolean;
+  /** A message can be typed right now. */
+  ready: boolean;
+  /** Why not: `EBUSY`, `EWAITING`, `ENOTERMINAL`, `ENOTRUNNING`, `ENOAGENT`, … */
+  reason: string | null;
+}
+
+/** Result of `POST /api/sessions/:id/input`. */
+export interface SessionInputResult {
+  /** The message appeared in the session's transcript. */
+  delivered: boolean;
+  /** False when text already in the terminal's input went along with it. */
+  exact: boolean;
+}
+
 export interface Session {
   /** Session UUID, taken from the source CLI's session record.
    *  Primary key (`sessions.id`); also the foreign key that `Agent`/

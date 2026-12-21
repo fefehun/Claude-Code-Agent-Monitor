@@ -47,6 +47,8 @@
  *   before changing assumptions here.
  * - `./MessageList` — repository-local contract consumed by this module; review its exports before
  *   changing assumptions here.
+ * - `./SessionMessageBox` — repository-local contract consumed by this module; review its exports
+ *   before changing assumptions here.
  *
  * ## Package dependency edges
  * - `lucide-react` — external package boundary; keep usage within the installed version and the
@@ -206,6 +208,7 @@ import { api } from "../../lib/api";
 import { eventBus } from "../../lib/eventBus";
 import { isRemoteDataRefreshMessage } from "../../lib/remoteDataEvents";
 import { MessageList } from "./MessageList";
+import { SessionMessageBox } from "./SessionMessageBox";
 import type { TranscriptMessage, TranscriptInfo, WSMessage } from "../../lib/types";
 
 /**
@@ -230,6 +233,9 @@ interface ConversationViewProps {
    * link.
    */
   initialTranscriptId?: string | null;
+  /** Session title and machine, for the message field of a running machine session. */
+  sessionName?: string | null;
+  machineId?: string | null;
 }
 
 /**
@@ -239,7 +245,12 @@ interface ConversationViewProps {
  * visibility-gated poll. A refresh requested while a fetch is in flight is queued once, so no
  * update is dropped.
  */
-export function ConversationView({ sessionId, initialTranscriptId }: ConversationViewProps) {
+export function ConversationView({
+  sessionId,
+  initialTranscriptId,
+  sessionName,
+  machineId,
+}: ConversationViewProps) {
   const { t } = useTranslation("sessions");
   const [messages, setMessages] = useState<TranscriptMessage[]>([]);
   const [total, setTotal] = useState(0);
@@ -688,6 +699,8 @@ export function ConversationView({ sessionId, initialTranscriptId }: Conversatio
           <MessageList messages={messages} loading={false} />
         )}
       </div>
+
+      <SessionMessageBox sessionId={sessionId} sessionName={sessionName} machineId={machineId} />
 
       {/* New messages indicator */}
       {showNewMsg && (

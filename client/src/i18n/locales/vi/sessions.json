@@ -88,5 +88,26 @@
     "transcript": {
       "loadOlder": "↑ Tải các tin nhắn cũ hơn"
     }
+  },
+  "input": {
+    "placeholder": "Nhắn tin cho {{name}}…",
+    "send": "Gửi",
+    "sending": "Đang gửi…",
+    "hint": "Được nhập vào terminal của phiên trên {{machine}}. Enter để gửi, Shift+Enter để xuống dòng.",
+    "waitBusy": "Phiên đang làm việc. Tin nhắn sẽ được gửi ngay khi phiên xong, miễn là trang này vẫn mở.",
+    "cancelWait": "Hủy",
+    "reason": {
+      "EBUSY": "Phiên đang làm việc.",
+      "EWAITING": "Phiên đang chờ câu trả lời trong terminal. Hãy trả lời ở đó trước.",
+      "ENOTERMINAL": "Terminal của phiên không mở trong cửa sổ VS Code nào trên máy này.",
+      "ENOTRUNNING": "Phiên không chạy.",
+      "ENOAGENT": "Máy đang ngoại tuyến.",
+      "EAMBIGUOUS": "Phiên chạy trong nhiều tiến trình nên không thể gửi tin nhắn.",
+      "other": "Hiện không thể gửi tin nhắn."
+    },
+    "delivered": "Đã gửi đến.",
+    "deliveredExtra": "Đã gửi đến, nhưng văn bản có sẵn trong ô nhập của terminal cũng được gửi kèm.",
+    "unconfirmed": "Chưa xác nhận: tin nhắn không xuất hiện trong cuộc trò chuyện. Hãy kiểm tra terminal trước khi gửi lại.",
+    "failed": "Chưa gửi: {{message}}"
   }
 }

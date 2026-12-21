@@ -195,6 +195,7 @@ client/
 │   │   ├── EmptyState.tsx
 │   │   ├── Sidebar.tsx
 │   │   ├── MachineScopeSelect.tsx  # Sidebar Machine picker (data scope: all / host / one machine)
+│   │   ├── conversation/SessionMessageBox.tsx  # Message field for a running machine session
 │   │   ├── MachineBadge.tsx  # Machine-name chip on session cards, rows, and headers
 │   │   ├── Layout.tsx
 │   │   ├── CommandPalette.tsx # Cmd/Ctrl+K launcher over the whole dashboard

@@ -92,6 +92,7 @@ immediately.
 | `claudeCodeAgentMonitor.agent.backfillDays` | `2` | Sessions changed this recently upload automatically |
 | `claudeCodeAgentMonitor.agent.projects` | `[]` | Only mirror these project folders (empty = all) |
 | `claudeCodeAgentMonitor.agent.maxFileMb` | `512` | Larger transcripts are not mirrored |
+| `claudeCodeAgentMonitor.remoteInput.sessions` | `[]` | Running sessions that accept messages from the dashboard, by name (`*` wildcard, e.g. `*workspace-manager`; empty = none) |
 | `claudeCodeAgentMonitor.refreshSeconds` | `15` | Control Center and status bar refresh period (5–600 s; a hidden Control Center is not refreshed; offline only after 3 failed refreshes in a row) |
 
 Tokens are plain text in the machine's settings, like other self-hosted
@@ -127,6 +128,17 @@ proxy keeps the old socket open — the agent drops a connection the dashboard
 has not pinged for 75 s), with a backoff of at most 30 s. Only one agent per
 Claude `projects/` folder is active; its lock is refreshed every 10 s even while
 reconnecting, so other windows stay in standby instead of taking the machine over.
+
+**Messages from the dashboard.** Sessions listed in
+`remoteInput.sessions` get a message field in the dashboard's Conversation tab.
+The extension finds the VS Code terminal the session runs in (in any window of
+this machine) and types the text there. It never types while Claude works or
+asks something, and removes control characters; a message cannot start with `/`
+or `!`. A half-typed draft in the terminal is set aside and put back — but text
+you stashed earlier yourself (Ctrl+S) is sent along, and the dashboard says so.
+Not available on Windows hosts (WSL and containers work) or inside tmux.
+Anyone who can use the dashboard can instruct these sessions: list only the ones
+you need, especially if they run with `--dangerously-skip-permissions`.
 
 When the dashboard has machines, the **Monitor Control Center** shows a
 **Machine** picker (This machine — the default, the machines of this

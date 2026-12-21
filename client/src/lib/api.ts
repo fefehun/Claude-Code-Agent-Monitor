@@ -842,6 +842,8 @@ import type {
   SessionStats,
   Stats,
   TranscriptListResult,
+  SessionInputResult,
+  SessionInputState,
   TranscriptResult,
   UpdateStatusPayload,
   WebhookDelivery,
@@ -1060,7 +1062,9 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
     // chain below cleanly degrades to the generic `HTTP <status>` message.
     const body = await res.json().catch(() => ({}));
     if (res.status === 401 && body?.error?.code === "EUNAUTHORIZED") signalDashboardAuthRequired();
-    throw new Error(body?.error?.message || `HTTP ${res.status}`);
+    throw Object.assign(new Error(body?.error?.message || `HTTP ${res.status}`), {
+      code: body?.error?.code,
+    });
   }
   return res.json();
 }
@@ -1345,6 +1349,17 @@ export const api = {
         `/sessions/${encodeURIComponent(id)}/transcript${q ? `?${q}` : ""}`
       );
     },
+
+    /** GET /api/sessions/:id/input - may a running session be messaged, and is it free. */
+    inputState: (id: string) =>
+      request<SessionInputState>(`/sessions/${encodeURIComponent(id)}/input`),
+
+    /** POST /api/sessions/:id/input - type a message into the running session's terminal. */
+    sendInput: (id: string, text: string) =>
+      request<SessionInputResult>(`/sessions/${encodeURIComponent(id)}/input`, {
+        method: "POST",
+        body: JSON.stringify({ text }),
+      }),
   },
 
   // ──────────────────────────────── Agents API ────────────────────────────────

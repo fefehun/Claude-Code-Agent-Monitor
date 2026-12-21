@@ -88,5 +88,26 @@
       "loadOlder": "↑ Load older messages"
     }
   },
-  "remoteSourceBadgeTitle": "Collected from a remote machine"
+  "remoteSourceBadgeTitle": "Collected from a remote machine",
+  "input": {
+    "placeholder": "Message {{name}}…",
+    "send": "Send",
+    "sending": "Sending…",
+    "hint": "Typed into the session's terminal on {{machine}}. Enter sends, Shift+Enter starts a new line.",
+    "waitBusy": "The session is working. Your message is sent as soon as it finishes, while this page stays open.",
+    "cancelWait": "Cancel",
+    "reason": {
+      "EBUSY": "The session is working.",
+      "EWAITING": "The session is waiting for an answer in its terminal. Answer it there first.",
+      "ENOTERMINAL": "The session's terminal is not open in a VS Code window on this machine.",
+      "ENOTRUNNING": "The session is not running.",
+      "ENOAGENT": "The machine is offline.",
+      "EAMBIGUOUS": "The session runs in more than one process, so no message can be sent.",
+      "other": "Messages cannot be sent right now."
+    },
+    "delivered": "Delivered.",
+    "deliveredExtra": "Delivered, but text already in the terminal's input was sent along with it.",
+    "unconfirmed": "Not confirmed: the message did not appear in the conversation. Check the terminal before sending it again.",
+    "failed": "Not sent: {{message}}"
+  }
 }
