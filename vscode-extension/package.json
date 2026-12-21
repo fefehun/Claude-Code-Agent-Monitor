@@ -1,9 +1,9 @@
 {
   "name": "claude-code-agent-monitor",
-  "displayName": "Claude Code Agent Monitor",
+  "displayName": "Claude Code Agent Monitor (fefehun)",
   "description": "Professional integrated dashboard for monitoring Claude Code AI agent activity, token usage, and costs directly in VS Code.",
-  "version": "1.6.4",
-  "publisher": "hoangsonw",
+  "version": "1.7.0",
+  "publisher": "fefehun",
   "engines": {
     "vscode": "^1.75.0"
   },
@@ -25,9 +25,9 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/hoangsonww/Claude-Code-Agent-Monitor"
+    "url": "https://github.com/fefehun/Claude-Code-Agent-Monitor"
   },
-  "homepage": "https://github.com/hoangsonww/Claude-Code-Agent-Monitor/blob/master/vscode-extension/README.md",
+  "homepage": "https://github.com/fefehun/Claude-Code-Agent-Monitor/blob/feature/remote-access/vscode-extension/README.md",
   "contributes": {
     "commands": [
       {

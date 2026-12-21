@@ -1,5 +1,15 @@
 # Claude Code Agent Monitor for VS Code
 
+> **This fork:** published as **Claude Code Agent Monitor (fefehun)** —
+> extension id `fefehun.claude-code-agent-monitor` (the original is
+> `hoangsonw.claude-code-agent-monitor`), installed from its VSIX. Its own id
+> keeps the original's Marketplace updates from replacing it. The setting keys
+> (`claudeCodeAgentMonitor.*`) are unchanged, so every existing setting —
+> server URL, tokens, Claude dirs, agent options — carries over; the machine
+> identity (`~/.ccam`) and the installed hooks stay too. While the original is
+> still installed, this extension stays passive (no commands, views, hooks or
+> agent) and offers **Uninstall original**; reload the window afterwards.
+
 **Claude Code Agent Monitor** brings a high-fidelity, real-time dashboard for your Claude Code AI sessions directly into your VS Code workspace. Monitor token usage, track agent health, and view deep analytics without switching windows.
 
 ![Extension Screenshot](https://raw.githubusercontent.com/hoangsonww/Claude-Code-Agent-Monitor/refs/heads/master/vscode-extension/vscode.png)

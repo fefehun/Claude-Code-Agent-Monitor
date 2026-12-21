@@ -1673,6 +1673,8 @@ Agent 以经过偏移量校验的追加方式，将该机器的 Claude Code `pro
 
 > [!TIP]
 > Extension on VS Code Marketplace: [Claude Code Agent Monitor](https://marketplace.visualstudio.com/items?itemName=hoangsonw.claude-code-agent-monitor)
+>
+> 本分支的构建以 **Claude Code Agent Monitor (fefehun)**（`fefehun.claude-code-agent-monitor`，包含机器 Agent）发布，通过其 VSIX 安装。它取代原始扩展：原始扩展仍安装时，它保持静默并提示卸载原始扩展；所有 `claudeCodeAgentMonitor.*` 设置原样沿用。
 
 ---
 

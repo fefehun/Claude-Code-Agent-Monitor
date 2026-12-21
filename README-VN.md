@@ -1657,6 +1657,8 @@ Agent phản chiếu các tệp `projects/` của Claude Code trên máy (transc
 
 > [!TIP]
 > Tiện ích trên VS Code Marketplace: [Claude Code Agent Monitor](https://marketplace.visualstudio.com/items?itemName=hoangsonw.claude-code-agent-monitor)
+>
+> Bản dựng của fork này được phát hành với tên **Claude Code Agent Monitor (fefehun)** (`fefehun.claude-code-agent-monitor`, có machine agent) và được cài từ tệp VSIX. Nó thay thế tiện ích gốc: khi tiện ích gốc còn được cài, nó ở trạng thái chờ và đề nghị gỡ tiện ích gốc; mọi cài đặt `claudeCodeAgentMonitor.*` được giữ nguyên.
 
 ---
 

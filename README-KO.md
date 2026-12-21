@@ -1669,6 +1669,8 @@ VS Code 설정에서 **Server Url**(`claudeCodeAgentMonitor.serverUrl`, 예: `ht
 
 > [!TIP]
 > VS Code Marketplace의 확장: [Claude Code Agent Monitor](https://marketplace.visualstudio.com/items?itemName=hoangsonw.claude-code-agent-monitor)
+>
+> 이 포크의 빌드는 **Claude Code Agent Monitor (fefehun)**(`fefehun.claude-code-agent-monitor`, 머신 에이전트 포함)으로 게시되며 VSIX로 설치합니다. 원래 확장을 대체합니다. 원래 확장이 설치되어 있는 동안에는 대기 상태로 원래 확장의 제거를 제안하며, 모든 `claudeCodeAgentMonitor.*` 설정은 그대로 유지됩니다.
 
 ---
 

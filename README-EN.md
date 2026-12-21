@@ -1674,6 +1674,8 @@ For detailed developer configuration, see the [.vscode](./.vscode) and [vscode-e
 
 > [!TIP]
 > Extension on VS Code Marketplace: [Claude Code Agent Monitor](https://marketplace.visualstudio.com/items?itemName=hoangsonw.claude-code-agent-monitor)
+>
+> This fork's build is published as **Claude Code Agent Monitor (fefehun)** (`fefehun.claude-code-agent-monitor`, with the machine agent) and installed from its VSIX. It replaces the original: while the original is installed it stays passive and offers to uninstall it; all `claudeCodeAgentMonitor.*` settings carry over unchanged.
 
 ---
 

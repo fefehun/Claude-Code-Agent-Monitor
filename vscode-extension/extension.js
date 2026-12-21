@@ -31,6 +31,41 @@ const {
 } = require("./connection");
 const { AgentHost, AGENT_TOKEN_SECRET_KEY } = require("./agent-host");
 
+/** The original extension this fork replaces (same command / view / setting ids). */
+const LEGACY_EXTENSION_ID = "hoangsonw.claude-code-agent-monitor";
+
+/** True when the original extension is installed next to this fork. */
+function legacyExtensionActive(context) {
+  const self = context && context.extension ? context.extension.id : "";
+  if (self.toLowerCase() === LEGACY_EXTENSION_ID) return false;
+  return !!vscode.extensions.getExtension(LEGACY_EXTENSION_ID);
+}
+
+async function offerLegacyRemoval() {
+  const choice = await vscode.window.showWarningMessage(
+    "Claude Code Agent Monitor (fefehun) replaces the original Claude Code Agent Monitor " +
+      "extension. Uninstall the original to finish the switch — your settings are kept.",
+    "Uninstall original"
+  );
+  if (choice !== "Uninstall original") return;
+  try {
+    await vscode.commands.executeCommand(
+      "workbench.extensions.uninstallExtension",
+      LEGACY_EXTENSION_ID
+    );
+  } catch (err) {
+    vscode.window.showErrorMessage(
+      `Could not uninstall ${LEGACY_EXTENSION_ID}: ${err && err.message ? err.message : err}`
+    );
+    return;
+  }
+  const reload = await vscode.window.showInformationMessage(
+    "The original extension was removed. Reload the window to start Claude Code Agent Monitor (fefehun).",
+    "Reload window"
+  );
+  if (reload) vscode.commands.executeCommand("workbench.action.reloadWindow");
+}
+
 let statusBarItem;
 let outputChannel;
 let extensionContext;
@@ -40,6 +75,19 @@ function activate(context) {
   outputChannel = vscode.window.createOutputChannel("Claude Code Monitor");
   outputChannel.appendLine("[activate] " + new Date().toISOString());
   context.subscriptions.push(outputChannel);
+
+  // This fork ships as fefehun.claude-code-agent-monitor. The original
+  // (hoangsonw.claude-code-agent-monitor) uses the same command, view and
+  // setting ids: while it is installed, stay passive — no commands, views,
+  // hooks or machine agent — so two agents never compete for this machine,
+  // and offer to remove it. Settings are shared by key and carry over as is.
+  if (legacyExtensionActive(context)) {
+    outputChannel.appendLine(
+      `[activate] the original ${LEGACY_EXTENSION_ID} is installed; waiting for it to be removed`
+    );
+    offerLegacyRemoval();
+    return;
+  }
   extensionContext = context;
 
   const statusProvider = new DashboardWebviewProvider(context, outputChannel);
@@ -548,4 +596,4 @@ function deactivate() {
   if (agentHost) agentHost.stop();
   if (statusBarItem) statusBarItem.dispose();
 }
-module.exports = { activate, deactivate };
+module.exports = { activate, deactivate, LEGACY_EXTENSION_ID, legacyExtensionActive };
