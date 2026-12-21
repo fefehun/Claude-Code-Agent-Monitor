@@ -2,7 +2,7 @@
   "name": "claude-code-agent-monitor",
   "displayName": "Claude Code Agent Monitor",
   "description": "Professional integrated dashboard for monitoring Claude Code AI agent activity, token usage, and costs directly in VS Code.",
-  "version": "1.6.3",
+  "version": "1.6.4",
   "publisher": "hoangsonw",
   "engines": {
     "vscode": "^1.75.0"
@@ -190,6 +190,15 @@
           "scope": "machine",
           "markdownDescription": "Transcripts larger than this many MB are not mirrored.",
           "order": 12
+        },
+        "claudeCodeAgentMonitor.refreshSeconds": {
+          "type": "number",
+          "default": 15,
+          "minimum": 5,
+          "maximum": 600,
+          "scope": "machine",
+          "markdownDescription": "How often (seconds) the Monitor Control Center and the status bar refresh from the dashboard. A hidden Control Center is not refreshed; analytics refresh at most every 30 s.",
+          "order": 13
         }
       }
     },

@@ -18,7 +18,28 @@ const http = require("http");
 const { basePath } = require("./base-url");
 const { configuredServerUrl, getJson, isReachable, resolveTarget } = require("./connection");
 
-const POLL_INTERVAL_MS = 5000;
+/** Refresh period: claudeCodeAgentMonitor.refreshSeconds (default 15 s, 5–600). */
+const DEFAULT_REFRESH_SECONDS = 15;
+function refreshIntervalMs() {
+  let seconds = DEFAULT_REFRESH_SECONDS;
+  try {
+    seconds = Number(
+      vscode.workspace
+        .getConfiguration("claudeCodeAgentMonitor")
+        .get("refreshSeconds", DEFAULT_REFRESH_SECONDS)
+    );
+  } catch (_) {
+    /* default */
+  }
+  if (!Number.isFinite(seconds)) seconds = DEFAULT_REFRESH_SECONDS;
+  return Math.min(600, Math.max(5, seconds)) * 1000;
+}
+/**
+ * One failed request is not an outage (a busy dashboard, a deploy, a proxy
+ * hiccup): the sidebar keeps the last data, shows "Reconnecting…", and only
+ * reports the backend offline after this many consecutive failed refreshes.
+ */
+const OFFLINE_AFTER_FAILURES = 3;
 const MACHINE_FILTER_KEY = "ccam.machineFilter";
 /**
  * Analytics (token and cost totals) scan the dashboard's whole event table;
@@ -51,7 +72,8 @@ class DashboardWebviewProvider {
     this.context = context;
     this.output = output;
     this.view = null;
-    this.status = "Offline";
+    this.status = "Connecting";
+    this.failures = 0;
     this.data = {};
     this.history = {
       sessions: [],
@@ -149,9 +171,39 @@ class DashboardWebviewProvider {
     });
 
     this.refresh();
-    if (!this._pollHandle) {
-      this._pollHandle = setInterval(() => this.refresh(), POLL_INTERVAL_MS);
+    this.restartPolling();
+  }
+
+  /** (Re)start the refresh timer with the configured period; a hidden view is not polled. */
+  restartPolling() {
+    if (this._pollHandle) clearInterval(this._pollHandle);
+    this._pollHandle = null;
+    if (!this.view) return;
+    this._pollHandle = setInterval(() => {
+      if (this.view && this.view.visible) this.refresh();
+    }, refreshIntervalMs());
+  }
+
+  /** A refresh reached the dashboard. */
+  markReachable() {
+    this.failures = 0;
+    this.status = "Online";
+    this.data.reconnecting = false;
+  }
+
+  /**
+   * A refresh could not reach the dashboard. Keep the last data (marked
+   * reconnecting) until OFFLINE_AFTER_FAILURES consecutive failures.
+   * @param {object} offlineData Data to show once offline.
+   */
+  markUnreachable(offlineData) {
+    this.failures++;
+    if (this.failures >= OFFLINE_AFTER_FAILURES) {
+      this.status = "Offline";
+      this.data = offlineData;
+      return;
     }
+    if (this.status === "Online") this.data.reconnecting = true;
   }
 
   refresh() {
@@ -213,6 +265,7 @@ class DashboardWebviewProvider {
     const machines = Array.isArray(d.machines) ? d.machines : [];
     const snapshot = {
       status: this.status,
+      reconnecting: !!d.reconnecting,
       port: d.port || null,
       endpoint: d.endpoint || null,
       authError: !!d.authError,
@@ -285,7 +338,7 @@ class DashboardWebviewProvider {
         const up = await this.ping(p);
         this.log("ping " + p + " => " + up);
         if (up) {
-          this.status = "Online";
+          this.markReachable();
           this.data.port = p;
           foundActive = true;
           try {
@@ -310,10 +363,7 @@ class DashboardWebviewProvider {
         }
       }
 
-      if (!foundActive) {
-        this.status = "Offline";
-        this.data = {};
-      }
+      if (!foundActive) this.markUnreachable({});
       this.log("fetchAll done, status=" + this.status);
     })();
     try {
@@ -352,25 +402,34 @@ class DashboardWebviewProvider {
    */
   async fetchRemote() {
     const target = await resolveTarget(vscode, this.context);
-    const up = await isReachable(target);
-    this.log("ping " + target.baseUrl + " => " + up);
-    if (!up) {
-      this.status = "Offline";
-      this.data = { endpoint: target.label };
+    // The stats request doubles as the health check (no separate ping).
+    try {
+      this.data.stats = await getJson(target, this.scoped("/api/stats"), 5000);
+    } catch (e) {
+      if (e && e.status === 401) {
+        this.markReachable();
+        this.data.endpoint = target.label;
+        this.data.authError = true;
+        this.data.stats = null;
+        this.data.analytics = null;
+        this.data.sessions = [];
+        return;
+      }
+      this.log("remote stats error: " + (e && e.message ? e.message : e));
+      this.markUnreachable({ endpoint: target.label });
       return;
     }
-    this.status = "Online";
+    this.markReachable();
     this.data.endpoint = target.label;
     this.data.authError = false;
     try {
-      this.data.stats = await getJson(target, this.scoped("/api/stats"), 5000);
       this.data.analytics = await this.freshAnalytics((p) => getJson(target, p, 15000));
       const sess = await getJson(target, this.scoped("/api/sessions?limit=12"), 5000);
       try {
         const m = await getJson(target, "/api/machines", 5000);
         this.data.machines = (m && m.machines) || [];
       } catch (_) {
-        this.data.machines = [];
+        this.data.machines = this.data.machines || [];
       }
       this.data.sessions = Array.isArray(sess)
         ? sess
@@ -378,12 +437,7 @@ class DashboardWebviewProvider {
       if (!Array.isArray(this.data.sessions)) this.data.sessions = [];
       this.log("fetched remote stats+analytics+sessions ok");
     } catch (e) {
-      if (e && e.status === 401) {
-        this.data.authError = true;
-        this.data.stats = null;
-        this.data.analytics = null;
-        this.data.sessions = [];
-      }
+      // Stats arrived, so the dashboard is up; keep the previous lists.
       this.log("remote fetch error: " + (e && e.message ? e.message : e));
     }
   }
@@ -759,6 +813,11 @@ try {
     ['error',     'var(--red)'],
   ];
 
+  const renderConnecting = (s) => {
+    $('content').innerHTML = '<div class="empty"><div class="big">Connecting…</div>' +
+      esc(s.endpoint || 'localhost') + '</div>';
+  };
+
   const renderOffline = () => {
     $('content').innerHTML = \`
       <div class="empty">
@@ -895,17 +954,22 @@ try {
 
   const apply = (s) => {
     const isOn = s.status === 'Online';
+    const connecting = s.status === 'Connecting';
     const pill = $('pill');
     pill.classList.toggle('off', !isOn);
-    $('pill-text').textContent = isOn ? 'Online' : 'Offline';
+    $('pill-text').textContent = isOn
+      ? (s.reconnecting ? 'Reconnecting…' : 'Online')
+      : (connecting ? 'Connecting…' : 'Offline');
     $('hero-sub').textContent = s.endpoint
       ? (isOn
           ? (s.endpoint + (s.authError ? ' · token required (Claude Code: Set Dashboard Token)' : ' · live'))
-          : ('No backend reachable at ' + s.endpoint))
+          : (connecting ? ('Connecting to ' + s.endpoint) : ('No backend reachable at ' + s.endpoint)))
       : (isOn
           ? ('localhost:' + (s.port || '4820') + ' · live')
-          : 'No backend detected on 4820 / 5173');
-    if (isOn) renderOnline(s); else renderOffline();
+          : (connecting ? 'Looking for a local backend…' : 'No backend detected on 4820 / 5173'));
+    if (isOn) renderOnline(s);
+    else if (connecting) renderConnecting(s);
+    else renderOffline();
   };
 
   window.addEventListener('message', (e) => {
@@ -931,4 +995,4 @@ function makeNonce() {
   return s;
 }
 
-module.exports = { DashboardWebviewProvider };
+module.exports = { DashboardWebviewProvider, refreshIntervalMs, OFFLINE_AFTER_FAILURES };

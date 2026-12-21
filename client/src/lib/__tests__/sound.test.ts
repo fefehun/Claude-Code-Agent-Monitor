@@ -56,6 +56,10 @@
  *   observable contract or update the test with rationale.
  * - `defaults to enabled so cues work out of the box` — executable behavior named by this suite;
  *   preserve the observable contract or update the test with rationale.
+ * - `does not chime from a hidden tab` — executable behavior named by this suite; preserve the
+ *   observable contract or update the test with rationale.
+ * - `embedded and background dashboards` — executable behavior named by this suite; preserve the
+ *   observable contract or update the test with rationale.
  * - `falls back to defaults on corrupt storage` — executable behavior named by this suite; preserve
  *   the observable contract or update the test with rationale.
  * - `force bypasses the per-cue flag, the throttle, and the gesture gate` — executable behavior
@@ -64,6 +68,8 @@
  *   contract or update the test with rationale.
  * - `keeps the interaction tick out of the shared burst budget` — executable behavior named by this
  *   suite; preserve the observable contract or update the test with rationale.
+ * - `keeps the VS Code embedded dashboard silent unless enabled there` — executable behavior named
+ *   by this suite; preserve the observable contract or update the test with rationale.
  * - `merges a partial saved object over the defaults` — executable behavior named by this suite;
  *   preserve the observable contract or update the test with rationale.
  * - `no-ops without breaking when Web Audio is unavailable` — executable behavior named by this
@@ -324,6 +330,36 @@ describe("sound preferences", () => {
     unsubscribe();
     setSoundPrefs({ volume: 0.4 });
     expect(seen).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("embedded and background dashboards", () => {
+  afterEach(() => {
+    Object.defineProperty(window, "top", { configurable: true, get: () => window });
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => "visible",
+    });
+  });
+
+  it("keeps the VS Code embedded dashboard silent unless enabled there", async () => {
+    Object.defineProperty(window, "top", { configurable: true, get: () => ({}) });
+    const silent = await freshModule();
+    expect(silent.isEmbeddedDashboard()).toBe(true);
+    expect(silent.getSoundPrefs().enabled).toBe(false);
+    silent.unlockSound();
+    expect(silent.playCue("sessionStart")).toBe(false);
+    const enabled = await freshModule({ enabled: true });
+    enabled.unlockSound();
+    expect(enabled.playCue("sessionStart")).toBe(true);
+  });
+
+  it("does not chime from a hidden tab", async () => {
+    const { playCue, unlockSound } = await freshModule();
+    unlockSound();
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
+    expect(playCue("sessionStart")).toBe(false);
+    expect(playCue("sessionStart", { force: true })).toBe(true);
   });
 });
 

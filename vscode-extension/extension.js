@@ -13,7 +13,11 @@
 
 const vscode = require("vscode");
 const http = require("http");
-const { DashboardWebviewProvider } = require("./sidebar");
+const {
+  DashboardWebviewProvider,
+  refreshIntervalMs,
+  OFFLINE_AFTER_FAILURES,
+} = require("./sidebar");
 const { basePath } = require("./base-url");
 const {
   SETTINGS_SECTION,
@@ -50,9 +54,12 @@ function activate(context) {
   context.subscriptions.push(statusBarItem);
 
   updateStatusBar();
-  const statusInterval = setInterval(() => {
-    updateStatusBar();
-  }, 5000); // Auto-refresh every 5 seconds
+  // Same period as the Control Center (claudeCodeAgentMonitor.refreshSeconds).
+  let statusInterval = setInterval(updateStatusBar, refreshIntervalMs());
+  const restartStatusInterval = () => {
+    clearInterval(statusInterval);
+    statusInterval = setInterval(updateStatusBar, refreshIntervalMs());
+  };
 
   let openDashboard = vscode.commands.registerCommand(
     "claude-code-agent-monitor.openDashboard",
@@ -281,8 +288,17 @@ function activate(context) {
     { dispose: () => agentHost && agentHost.dispose() }
   );
   context.subscriptions.push({ dispose: () => clearInterval(statusInterval) });
+  context.subscriptions.push(
+    vscode.workspace.onDidChangeConfiguration((e) => {
+      if (e.affectsConfiguration("claudeCodeAgentMonitor.refreshSeconds")) {
+        restartStatusInterval();
+        statusProvider.restartPolling();
+      }
+    })
+  );
 }
 
+let statusFailures = 0;
 async function updateStatusBar() {
   try {
     const stats =
@@ -290,12 +306,17 @@ async function updateStatusBar() {
         ? await getJson(await resolveTarget(vscode, extensionContext), "/api/stats", 3000)
         : await fetchJson(4820, "/api/stats");
     if (stats) {
+      statusFailures = 0;
       statusBarItem.text = `$(pulse) Claude: ${stats.sessions || 0}s | ${stats.agents || 0}a`;
       statusBarItem.show();
-    } else statusBarItem.hide();
-  } catch (e) {
-    statusBarItem.hide();
+      return;
+    }
+  } catch (_) {
+    /* counted below */
   }
+  // Like the Control Center: hide only after several failed refreshes in a row.
+  statusFailures++;
+  if (statusFailures >= OFFLINE_AFTER_FAILURES) statusBarItem.hide();
 }
 
 function checkPort(port) {

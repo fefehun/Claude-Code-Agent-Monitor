@@ -3106,6 +3106,12 @@ export function Settings() {
             "Short, quiet chimes for live session activity. Generated in the browser - no downloads, no tracking."
           )}
         </p>
+        <p className="text-xs text-gray-500 -mt-2 mb-4" data-testid="sound-scope-note">
+          {t(
+            "sound.scopeNote",
+            "Saved separately in each browser and in the VS Code Live Dashboard panel (which is silent until switched on there). Only a visible dashboard chimes, and only for sessions inside the machine filter."
+          )}
+        </p>
 
         <div className="card p-5 space-y-5">
           <div className="flex items-center gap-3">

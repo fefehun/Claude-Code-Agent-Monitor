@@ -82,6 +82,7 @@ immediately.
 | `claudeCodeAgentMonitor.agent.backfillDays` | `2` | Sessions changed this recently upload automatically |
 | `claudeCodeAgentMonitor.agent.projects` | `[]` | Only mirror these project folders (empty = all) |
 | `claudeCodeAgentMonitor.agent.maxFileMb` | `512` | Larger transcripts are not mirrored |
+| `claudeCodeAgentMonitor.refreshSeconds` | `15` | Control Center and status bar refresh period (5–600 s; a hidden Control Center is not refreshed; offline only after 3 failed refreshes in a row) |
 
 Tokens are plain text in the machine's settings, like other self-hosted
 extensions' server tokens; the hook token is also written to

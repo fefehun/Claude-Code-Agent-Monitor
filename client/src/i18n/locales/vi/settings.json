@@ -30,6 +30,7 @@
   "sound": {
     "title": "Âm thanh",
     "description": "Tiếng chuông ngắn, nhẹ cho hoạt động phiên trực tiếp. Được tạo ngay trong trình duyệt - không tải xuống, không theo dõi.",
+    "scopeNote": "Được lưu riêng trong từng trình duyệt và trong bảng Live Dashboard của VS Code (bảng này im lặng cho đến khi được bật tại đó). Chỉ dashboard đang hiển thị mới phát âm báo, và chỉ cho các phiên nằm trong bộ lọc máy.",
     "enable": "Bật tín hiệu âm thanh",
     "enableDesc": "Phát âm thanh nhẹ khi phiên bắt đầu, kết thúc hoặc gặp lỗi",
     "volume": "Âm lượng",

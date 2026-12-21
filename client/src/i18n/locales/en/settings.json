@@ -30,6 +30,7 @@
   "sound": {
     "title": "Sound",
     "description": "Short, quiet chimes for live session activity. Generated in the browser - no downloads, no tracking.",
+    "scopeNote": "Saved separately in each browser and in the VS Code Live Dashboard panel (which is silent until switched on there). Only a visible dashboard chimes, and only for sessions inside the machine filter.",
     "enable": "Enable Sound Cues",
     "enableDesc": "Play a subtle tone when sessions start, finish, or error out",
     "volume": "Volume",

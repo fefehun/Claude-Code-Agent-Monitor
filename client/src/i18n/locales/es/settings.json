@@ -30,6 +30,7 @@
   "sound": {
     "title": "Sonido",
     "description": "Tonos breves y discretos para la actividad de sesiones en vivo. Se generan en el navegador: sin descargas ni seguimiento.",
+    "scopeNote": "Se guarda por separado en cada navegador y en el panel Live Dashboard de VS Code (que permanece en silencio hasta activarlo allí). Solo suena un panel visible, y solo para sesiones dentro del filtro de máquina.",
     "enable": "Activar señales de sonido",
     "enableDesc": "Reproduce un tono sutil cuando las sesiones empiezan, terminan o fallan",
     "volume": "Volumen",

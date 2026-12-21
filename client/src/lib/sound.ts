@@ -43,6 +43,8 @@
  *   changing its name, shape, or timing.
  * - `installSoundUnlock` (function) — exported contract; search downstream imports and tests before
  *   changing its name, shape, or timing.
+ * - `isEmbeddedDashboard` (function) — exported contract; search downstream imports and tests
+ *   before changing its name, shape, or timing.
  * - `playCue` (function) — exported contract; search downstream imports and tests before changing
  *   its name, shape, or timing.
  * - `resetSoundEngine` (function) — exported contract; search downstream imports and tests before
@@ -110,6 +112,8 @@
  * - `getSoundPrefs` (function) — top-level declaration that helps orient code review and focused
  *   test selection.
  * - `installSoundUnlock` (function) — top-level declaration that helps orient code review and
+ *   focused test selection.
+ * - `isEmbeddedDashboard` (function) — top-level declaration that helps orient code review and
  *   focused test selection.
  * - `lastPlayed` (variable) — top-level declaration that helps orient code review and focused test
  *   selection.
@@ -386,14 +390,31 @@ let cached: SoundPrefs | null = null;
  * so partial or older saved objects still yield a complete, valid result.
  * The result is memoized; {@link setSoundPrefs} invalidates the cache.
  */
+/**
+ * True when the dashboard runs inside another page — the VS Code extension's
+ * Live Dashboard panel. That panel keeps running while hidden and stores its
+ * own preferences (separate from the browser's), so it stays silent unless
+ * sound is switched on in the panel itself.
+ */
+export function isEmbeddedDashboard(): boolean {
+  try {
+    return typeof window !== "undefined" && window.self !== window.top;
+  } catch {
+    return true; // cross-origin parent
+  }
+}
+
 export function getSoundPrefs(): SoundPrefs {
   if (cached) return cached;
+  const defaults = isEmbeddedDashboard()
+    ? { ...DEFAULT_SOUND_PREFS, enabled: false }
+    : DEFAULT_SOUND_PREFS;
   try {
     const raw = localStorage.getItem(SOUND_KEY);
     const parsed = raw ? (JSON.parse(raw) as Partial<SoundPrefs>) : {};
-    cached = { ...DEFAULT_SOUND_PREFS, ...parsed };
+    cached = { ...defaults, ...parsed };
   } catch {
-    cached = { ...DEFAULT_SOUND_PREFS };
+    cached = { ...defaults };
   }
   cached.volume = clamp(cached.volume, 0, 1);
   return cached;
@@ -667,6 +688,11 @@ export function playCue(cue: CueName, options?: { force?: boolean }): boolean {
   const prefs = getSoundPrefs();
   if (!prefs.enabled || prefs.volume <= 0) return false;
   if (!force && !prefs[CUE_PREF[cue]]) return false;
+  // Background tabs stay silent: several open dashboards (or a forgotten tab)
+  // otherwise all chime for every session event.
+  if (!force && typeof document !== "undefined" && document.visibilityState === "hidden") {
+    return false;
+  }
   if (force) unlockSound();
   if (!unlocked) return false;
   if (!force && !allow(cue, Date.now())) return false;
