@@ -11,12 +11,18 @@
  * serves a private socket (`~/.ccam/windows/<pid>.sock`) and the agent's
  * window asks them all.
  *
+ * Whether a terminal is open is known, not probed: VS Code announces terminals
+ * that open and close, and what it announced stays true until it says otherwise.
+ * Asking the window each time would report an open terminal as closed whenever
+ * the browser slows a background tab down.
+ *
  * Rules that keep this safe:
  *  - never type while a dialog is open (`waiting`): Enter would pick its default
  *    answer, usually "Yes"; never type while Claude works (a dialog could open
  *    mid-message) — the dashboard waits for the session to become free;
  *  - never type into a window that lost its client: its host process lives on
- *    for hours and swallows the text (checked by a round trip to the UI);
+ *    for hours and swallows the text (checked by a round trip to the UI, once,
+ *    when a message is sent);
  *  - control characters are removed, so a message cannot send key presses;
  *  - "delivered" is reported only once the message is in the transcript.
  * @author Son Nguyen <hoangson091104@gmail.com>
@@ -39,7 +45,10 @@ const MAX_TEXT_CHARS = 10_000;
 const FREE_STATUSES = new Set(["idle", "shell"]);
 const CHUNK_CHARS = 400;
 const KEY_GAP_MS = 30;
-const LIVE_TIMEOUT_MS = 1500;
+/** A window in a background browser tab can take seconds to answer. */
+const LIVE_TIMEOUT_MS = 8000;
+const LOCATE_TIMEOUT_MS = 2000;
+const PID_TIMEOUT_MS = 250;
 const CONFIRM_TIMEOUT_MS = 10_000;
 /** Claude Code's "stash prompt" key: a half-typed draft is put back after sending. */
 const STASH_KEY = "\x13";
@@ -51,6 +60,14 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 function fail(code, message, status = 409) {
   return Object.assign(new Error(message), { code, status });
 }
+
+const noTerminal = () =>
+  fail("ENOTERMINAL", "the session's terminal is not open in a VS Code window");
+const windowSilent = () =>
+  fail(
+    "EWINDOW",
+    "the VS Code window with the session's terminal does not answer; switch to it and send again"
+  );
 
 /** Session names allowed by the setting: `*` matches anything, case-insensitive. */
 function nameAllowed(name, patterns) {
@@ -219,13 +236,18 @@ class SessionInput {
 
   // ── This window ──────────────────────────────────────────────────────────
 
+  /**
+   * The open terminal of this window the process runs in, or null. Both the
+   * terminal list and the pids are what VS Code already announced to this
+   * process; only a terminal that is just starting has no pid yet.
+   */
   async _terminal(pid) {
     const chain = ancestors(pid);
-    for (const terminal of this.vscode.window.terminals) {
-      const shell = await Promise.race([terminal.processId, sleep(this.liveMs)]);
-      if (shell && chain.has(shell)) return terminal;
-    }
-    return null;
+    const terminals = [...this.vscode.window.terminals];
+    const shells = await Promise.all(
+      terminals.map((t) => Promise.race([t.processId, sleep(PID_TIMEOUT_MS)]).catch(() => null))
+    );
+    return terminals.find((_terminal, k) => chain.has(shells[k])) || null;
   }
 
   /** A window without a connected client never answers a UI round trip. */
@@ -237,11 +259,10 @@ class SessionInput {
     return Promise.race([answered, sleep(this.liveMs).then(() => false)]);
   }
 
-  /** Whether this window can type into the session's terminal. */
-  async locateHere(sessionId) {
-    const entry = this._entry(sessionId);
-    const terminal = await this._terminal(entry.pid);
-    return { found: !!terminal && (await this._windowLive()) };
+  /** Whether the session's terminal is open here; `live`: and the window answers. */
+  async locateHere(sessionId, { live = false } = {}) {
+    const open = !!(await this._terminal(this._entry(sessionId).pid));
+    return { found: open, live: open && live ? await this._windowLive() : undefined };
   }
 
   /** Type and submit in this window; resolves after the transcript was checked. */
@@ -253,9 +274,8 @@ class SessionInput {
       const entry = this._entry(sessionId);
       this._requireFree(sessionId);
       const terminal = await this._terminal(entry.pid);
-      if (!terminal || !(await this._windowLive())) {
-        throw fail("ENOTERMINAL", "the session's terminal is not open in a VS Code window");
-      }
+      if (!terminal) throw noTerminal();
+      if (!(await this._windowLive())) throw windowSilent();
       const dirs = this.claudeDirs();
       const file = transcriptPath(dirs, sessionId);
       const offset = file ? fileSize(file) : 0;
@@ -321,8 +341,7 @@ class SessionInput {
     }
     if (entry.status === "waiting") return { allowed: true, ready: false, reason: "EWAITING" };
     if (!FREE_STATUSES.has(entry.status)) return { allowed: true, ready: false, reason: "EBUSY" };
-    const target = await this._findWindow(sessionId);
-    return target
+    return (await this._windowsWith(sessionId)).length
       ? { allowed: true, ready: true, reason: null }
       : { allowed: true, ready: false, reason: "ENOTERMINAL" };
   }
@@ -343,25 +362,39 @@ class SessionInput {
   async send(sessionId, text) {
     cleanText(text);
     this._requireFree(sessionId);
-    const target = await this._findWindow(sessionId);
-    if (!target) {
-      throw fail("ENOTERMINAL", "the session's terminal is not open in a VS Code window");
-    }
+    const open = await this._windowsWith(sessionId);
+    if (!open.length) throw noTerminal();
+    // A closed window can still claim the terminal: use the one that answers.
+    const target = await Promise.any(
+      open.map(async (window) => {
+        if (!(await this._locate(window, sessionId, true)).live) throw windowSilent();
+        return window;
+      })
+    ).catch(() => {
+      throw windowSilent();
+    });
     if (target === "here") return this.sendHere(sessionId, text);
     return askWindow(target, { op: "send", sessionId, text }, this.confirmMs + 40_000);
   }
 
-  async _findWindow(sessionId) {
-    if ((await this.locateHere(sessionId)).found) return "here";
-    const answers = await Promise.all(
-      otherWindows(this.socketPath).map((socket) =>
-        askWindow(socket, { op: "locate", sessionId }, this.liveMs * 3 + 1000).then(
-          (r) => (r && r.found ? socket : null),
-          () => null
+  _locate(window, sessionId, live) {
+    if (window === "here") return this.locateHere(sessionId, { live });
+    const timeout = LOCATE_TIMEOUT_MS + (live ? this.liveMs : 0);
+    return askWindow(window, { op: "locate", sessionId, live }, timeout);
+  }
+
+  /** The windows (`"here"` or a socket path) that have the session's terminal open. */
+  async _windowsWith(sessionId) {
+    const windows = ["here", ...otherWindows(this.socketPath)];
+    const found = await Promise.all(
+      windows.map((window) =>
+        this._locate(window, sessionId, false).then(
+          (r) => !!r?.found,
+          () => false
         )
       )
     );
-    return answers.find(Boolean) || null;
+    return windows.filter((_window, k) => found[k]);
   }
 
   /** Serve this window's terminals to the window that hosts the machine agent. */
@@ -386,7 +419,8 @@ class SessionInput {
         let reply;
         try {
           const msg = JSON.parse(line);
-          if (msg.op === "locate") reply = await this.locateHere(msg.sessionId);
+          if (msg.op === "locate")
+            reply = await this.locateHere(msg.sessionId, { live: msg.live === true });
           else if (msg.op === "send") reply = await this.sendHere(msg.sessionId, msg.text);
           else throw fail("EBADOP", "unknown operation", 400);
           reply = { ok: true, result: reply };

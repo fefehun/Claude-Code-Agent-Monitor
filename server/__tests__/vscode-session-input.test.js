@@ -197,12 +197,25 @@ describe("sending", () => {
   });
 });
 
+describe("terminal state", () => {
+  it("follows VS Code's list of open terminals, however slow the window is", async () => {
+    const terminals = [];
+    const i = input(terminals, { live: false });
+    assert.equal((await i.status(ID)).reason, "ENOTERMINAL");
+    terminals.push(terminal(claudePid));
+    for (let k = 0; k < 3; k++) assert.equal((await i.status(ID)).ready, true);
+    terminals.pop();
+    assert.equal((await i.status(ID)).reason, "ENOTERMINAL");
+  });
+});
+
 describe("several windows", { skip: process.platform === "win32" }, () => {
   it("skips a window that lost its client and uses the live one", async () => {
     const stale = terminal(claudePid, { swallow: true });
     const alone = input([stale], { live: false });
-    assert.equal((await alone.status(ID)).reason, "ENOTERMINAL");
-    await assert.rejects(alone.send(ID, "x"), { code: "ENOTERMINAL" });
+    assert.equal((await alone.status(ID)).ready, true, "no window is asked for the state");
+    await assert.rejects(alone.send(ID, "x"), { code: "EWINDOW" });
+    assert.deepEqual(stale.sent, []);
 
     // The live window runs in another process on a real machine; here it only
     // needs its own socket name.
