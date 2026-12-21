@@ -90,6 +90,55 @@ describe("running sessions census", () => {
     assert.equal(get("idle-closed").status, "completed");
   });
 
+  it("adds a running session the dashboard never saw, and only that one", async () => {
+    const mirror = require("../lib/machine-mirror");
+    const { importUnknownSessions } = require("../lib/running-session-import");
+    const dir = path.join(mirror.mirrorProjectsDir(MID), "-work");
+    fs.mkdirSync(dir, { recursive: true });
+    const transcript = (id, minutes) => {
+      const line = (type, content) =>
+        JSON.stringify({
+          type,
+          sessionId: id,
+          uuid: `${id}-${type}`,
+          cwd: "/work",
+          timestamp: ago(3000),
+          message: { role: type, content },
+        });
+      const file = path.join(dir, `${id}.jsonl`);
+      fs.writeFileSync(
+        file,
+        [
+          line("user", "hello"),
+          line("assistant", [{ type: "text", text: "hi" }]),
+          JSON.stringify({ type: "custom-title", customTitle: `title ${id}`, sessionId: id }),
+          "",
+        ].join("\n")
+      );
+      fs.utimesSync(file, new Date(ago(minutes)), new Date(ago(minutes)));
+      return file;
+    };
+    const file = transcript("waiting-manager", 60);
+    transcript("not-running", 60);
+    transcript("still-uploading", 0);
+    const requested = [];
+    const run = () =>
+      importUnknownSessions(MID, ["waiting-manager", "still-uploading", "not-mirrored", "moved"], {
+        requestSync: (_machine, id) => requested.push(id),
+      });
+    assert.deepEqual(await run(), ["waiting-manager"]);
+    assert.deepEqual(requested, ["not-mirrored"]);
+    assert.equal(get("not-running"), undefined);
+    assert.equal(get("still-uploading"), undefined);
+    const session = get("waiting-manager");
+    assert.equal(session.machine_id, MID);
+    assert.equal(session.name, "title waiting-manager");
+    assert.equal(session.transcript_path, file);
+    report({ "waiting-manager": "idle" });
+    assert.equal(get("waiting-manager").status, "active");
+    assert.deepEqual(await run(), [], "already known");
+  });
+
   it(
     "reads only live, identical processes from the registry",
     { skip: process.platform !== "linux" },

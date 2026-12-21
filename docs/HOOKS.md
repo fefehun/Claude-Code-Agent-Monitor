@@ -244,7 +244,9 @@ transcript-derived feature works for that session; liveness for it comes from th
 agent's process census instead of this host's process table. From extension
 1.10.0 the census also names the running sessions (Claude Code's own registry,
 Linux): those are never closed for idling or for having moved to a subfolder, and
-one closed while its machine was offline is reopened. See
+one closed while its machine was offline is reopened. A running session
+the dashboard has never seen (idle since before the extension was installed) is
+imported from its mirrored transcript. See
 [Multi-Machine Monitoring](../README-EN.md#multi-machine-monitoring-ccam-agent).
 Loopback deliveries never carry `machine`, so a same-host dashboard is unchanged.
 

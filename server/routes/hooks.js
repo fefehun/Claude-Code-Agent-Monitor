@@ -40,6 +40,7 @@ const {
 } = require("../lib/cursor-session-identity");
 const { getProjectsDir } = require("../lib/claude-home");
 const agentHub = require("../lib/agent-hub");
+const { importUnknownSessions } = require("../lib/running-session-import");
 const machineMirror = require("../lib/machine-mirror");
 const {
   TranscriptPathError,
@@ -1687,6 +1688,18 @@ function resyncMachineSession(machineId, sessionId) {
 function machineLivenessReap(machineId, census) {
   if (!census) return;
   reviveRunningSessions(machineId, census.sessions);
+  if (census.sessions?.size) {
+    importUnknownSessions(machineId, [...census.sessions.keys()], {
+      requestSync: agentHub.requestSessionSync,
+    })
+      .then((ids) => {
+        if (!ids.length) return;
+        console.log(`[agent-hub] added ${ids.length} running session(s) of ${machineId}`);
+        reviveRunningSessions(machineId, census.sessions);
+        for (const id of ids) broadcast("session_created", stmts.getSession.get(id));
+      })
+      .catch((err) => console.warn(`[agent-hub] running session import failed: ${err.message}`));
+  }
   if (!census.available) return;
   livenessReap({
     provider: "claude",
