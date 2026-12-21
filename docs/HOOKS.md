@@ -241,7 +241,10 @@ dashboard records the machine, tags
 mirror under `<dataDir>/machines/<id>/projects` (the origin path is kept in the
 event as `origin_transcript_path`). With the machine's agent connected, every
 transcript-derived feature works for that session; liveness for it comes from the
-agent's process census instead of this host's process table. See
+agent's process census instead of this host's process table. From extension
+1.10.0 the census also names the running sessions (Claude Code's own registry,
+Linux): those are never closed for idling or for having moved to a subfolder, and
+one closed while its machine was offline is reopened. See
 [Multi-Machine Monitoring](../README-EN.md#multi-machine-monitoring-ccam-agent).
 Loopback deliveries never carry `machine`, so a same-host dashboard is unchanged.
 

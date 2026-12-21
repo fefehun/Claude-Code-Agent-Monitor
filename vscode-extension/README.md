@@ -139,7 +139,8 @@ equal versions a window takes over only when the other has been offline for 90 s
 **Settings → Machines** on the dashboard shows the version each machine runs.
 
 **Messages from the dashboard.** Sessions listed in
-`remoteInput.sessions` get a message field in the dashboard's Conversation tab.
+`remoteInput.sessions` get a message field in the dashboard's Conversation tab; the Run Agent page lists
+them for all machines and links there.
 The extension finds the VS Code terminal the session runs in (in any window of
 this machine) and types the text there. It never types while Claude works or
 asks something, and removes control characters; a message cannot start with `/`

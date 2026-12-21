@@ -62,6 +62,8 @@
  *   module; review its exports before changing assumptions here.
  * - `../components/MachineSelect` — repository-local contract consumed by this module; review its
  *   exports before changing assumptions here.
+ * - `../components/RunningSessions` — repository-local contract consumed by this module; review its
+ *   exports before changing assumptions here.
  * - `../components/Select` — repository-local contract consumed by this module; review its exports
  *   before changing assumptions here.
  * - `../lib/api` — repository-local contract consumed by this module; review its exports before
@@ -421,6 +423,7 @@ import {
 import { api, RUN_EFFORT_CHOICES } from "../lib/api";
 import { getMachineScope, setMachineScope } from "../lib/machineScope";
 import { MachineSelect } from "../components/MachineSelect";
+import { RunningSessions } from "../components/RunningSessions";
 import type {
   CodexApprovalPolicy,
   CodexSandbox,
@@ -1795,6 +1798,8 @@ export function Run() {
           </button>
         </div>
       )}
+
+      {!handle && <RunningSessions />}
 
       {!provider && (
         <ProviderChooser

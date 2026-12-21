@@ -188,5 +188,19 @@
     "session": "Session",
     "envelopes": "Events",
     "duration": "Elapsed"
+  },
+  "running": {
+    "title": "Message a running session",
+    "hint": "Opens the session's conversation, with the message field at the bottom. Each machine chooses its sessions in the extension setting Remote Input: Sessions.",
+    "ready": "Ready",
+    "unavailable": "Unavailable",
+    "offline": "Offline",
+    "none": "No running session accepts messages",
+    "oldExtension": "Needs extension 1.10.0 or later",
+    "state": {
+      "EBUSY": "Working",
+      "EWAITING": "Waiting for an answer",
+      "ENOTERMINAL": "Terminal not open"
+    }
   }
 }

@@ -142,6 +142,8 @@
  *   before changing its name, shape, or timing.
  * - `SessionInputState` (interface) — exported contract; search downstream imports and tests before
  *   changing its name, shape, or timing.
+ * - `SessionInputTargets` (interface) — exported contract; search downstream imports and tests
+ *   before changing its name, shape, or timing.
  * - `SessionStats` (interface) — exported contract; search downstream imports and tests before
  *   changing its name, shape, or timing.
  * - `SessionStatus` (type) — exported contract; search downstream imports and tests before changing
@@ -331,6 +333,8 @@
  * - `SessionInputResult` (interface) — top-level declaration that helps orient code review and
  *   focused test selection.
  * - `SessionInputState` (interface) — top-level declaration that helps orient code review and
+ *   focused test selection.
+ * - `SessionInputTargets` (interface) — top-level declaration that helps orient code review and
  *   focused test selection.
  * - `SessionStats` (interface) — top-level declaration that helps orient code review and focused
  *   test selection.
@@ -1112,6 +1116,18 @@ export interface SessionInputState {
   ready: boolean;
   /** Why not: `EBUSY`, `EWAITING`, `ENOTERMINAL`, `ENOTRUNNING`, `ENOAGENT`, … */
   reason: string | null;
+}
+
+/** `GET /api/sessions/input`: running sessions that accept messages. */
+export interface SessionInputTargets {
+  /** `ENOTOKEN` while the dashboard has no token. */
+  reason: string | null;
+  machines: {
+    id: string;
+    /** Why the machine lists none: `ENOAGENT`, `EUNSUPPORTED`, … */
+    reason: string | null;
+    sessions: { id: string; name: string; ready: boolean; reason: string | null }[];
+  }[];
 }
 
 /** Result of `POST /api/sessions/:id/input`. */

@@ -99,6 +99,52 @@ const notFound = {
 };
 
 const paths = {
+  "/api/sessions/input": {
+    get: {
+      tags: ["Sessions"],
+      summary: "List running machine sessions that accept messages",
+      description:
+        "Asks every connected machine for its running sessions that accept dashboard messages. A machine that lists none says why in `reason`: ENOAGENT (offline), EUNSUPPORTED (extension older than 1.10.0). The top-level `reason` is ENOTOKEN when no dashboard token is configured.",
+      operationId: "listSessionInputTargets",
+      responses: {
+        200: {
+          description: "Machines with their sessions",
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                properties: {
+                  reason: { type: "string", nullable: true },
+                  machines: {
+                    type: "array",
+                    items: {
+                      type: "object",
+                      properties: {
+                        id: { type: "string" },
+                        reason: { type: "string", nullable: true },
+                        sessions: {
+                          type: "array",
+                          items: {
+                            type: "object",
+                            properties: {
+                              id: { type: "string" },
+                              name: { type: "string" },
+                              ready: { type: "boolean" },
+                              reason: { type: "string", nullable: true },
+                            },
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+  },
   "/api/sessions/{id}/input": {
     get: {
       tags: ["Sessions"],

@@ -188,5 +188,19 @@
     "session": "세션",
     "envelopes": "이벤트",
     "duration": "경과 시간"
+  },
+  "running": {
+    "title": "실행 중인 세션에 메시지 보내기",
+    "hint": "세션의 대화를 엽니다. 메시지 입력란은 맨 아래에 있습니다. 각 머신은 확장 설정 Remote Input: Sessions에서 세션을 선택합니다.",
+    "ready": "준비됨",
+    "unavailable": "사용할 수 없음",
+    "offline": "오프라인",
+    "none": "메시지를 받는 실행 중인 세션이 없습니다",
+    "oldExtension": "확장 1.10.0 이상이 필요합니다",
+    "state": {
+      "EBUSY": "작업 중",
+      "EWAITING": "답변 대기 중",
+      "ENOTERMINAL": "터미널이 열려 있지 않음"
+    }
   }
 }

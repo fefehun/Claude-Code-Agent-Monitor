@@ -879,6 +879,17 @@ function pendingArchiveBytes() {
   return bytes;
 }
 
+let envBackupCopy = null;
+
+/** Copy the deploy backups to Drive in the background: it can take an hour. */
+function copyEnvBackups(log) {
+  if (envBackupCopy) return;
+  envBackupCopy = gdrive
+    .copyDir(process.env.DASHBOARD_GDRIVE_ENV_BACKUPS, "backups")
+    .catch((err) => log.warn?.(`[mirror-storage] backup folder copy failed: ${err.message}`))
+    .finally(() => (envBackupCopy = null));
+}
+
 // ── Database backups to Drive ─────────────────────────────────────────────
 
 /** Back up the SQLite database to Drive when due; prune old backups. */
@@ -1014,11 +1025,7 @@ async function runSweep({ now = Date.now(), log = console } = {}) {
     log.warn?.(`[mirror-storage] database backup failed: ${err.message}`);
   }
   if (gdrive.isEnabled() && process.env.DASHBOARD_GDRIVE_ENV_BACKUPS) {
-    try {
-      await gdrive.copyDir(process.env.DASHBOARD_GDRIVE_ENV_BACKUPS, "backups");
-    } catch (err) {
-      log.warn?.(`[mirror-storage] backup folder copy failed: ${err.message}`);
-    }
+    copyEnvBackups(log);
   }
   diskCache = { at: 0, value: null };
   if (

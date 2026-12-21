@@ -21,6 +21,7 @@ const FILES = [
   "agent/index.js",
   "agent/uploader.js",
   "agent/handlers.js",
+  "agent/live-sessions.js",
   "agent/cli.js",
   "scripts/lib/machine-identity.js",
   "scripts/install-hooks.js",

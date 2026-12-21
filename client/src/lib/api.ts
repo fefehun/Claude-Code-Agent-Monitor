@@ -844,6 +844,7 @@ import type {
   TranscriptListResult,
   SessionInputResult,
   SessionInputState,
+  SessionInputTargets,
   TranscriptResult,
   UpdateStatusPayload,
   WebhookDelivery,
@@ -1349,6 +1350,9 @@ export const api = {
         `/sessions/${encodeURIComponent(id)}/transcript${q ? `?${q}` : ""}`
       );
     },
+
+    /** GET /api/sessions/input - running sessions that accept messages, per machine. */
+    inputTargets: () => request<SessionInputTargets>("/sessions/input"),
 
     /** GET /api/sessions/:id/input - may a running session be messaged, and is it free. */
     inputState: (id: string) =>

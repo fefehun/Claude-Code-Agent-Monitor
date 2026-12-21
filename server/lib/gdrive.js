@@ -89,6 +89,33 @@ async function rc(command, params = {}, { timeoutMs = 120_000 } = {}) {
   return body;
 }
 
+/** Wait for an rclone job; throws when it failed or exceeds `timeoutMs`. */
+async function waitForJob(jobid, { timeoutMs }) {
+  const deadline = Date.now() + timeoutMs;
+  for (let delay = 100; ; delay = Math.min(delay * 2, 5000)) {
+    await new Promise((resolve) => setTimeout(resolve, delay));
+    const job = await rc("job/status", { jobid });
+    if (job.finished) {
+      if (job.success) return job.output || {};
+      throw Object.assign(new Error(job.error || "rclone job failed"), { code: "EGDRIVE" });
+    }
+    if (Date.now() > deadline) {
+      await rc("job/stop", { jobid }).catch(() => {});
+      throw Object.assign(new Error("rclone job timed out"), { code: "EGDRIVE" });
+    }
+  }
+}
+
+/**
+ * Run a long rclone command as a background job. A plain call holds one HTTP
+ * request open, which Node's fetch gives up after 5 minutes without a response
+ * and rclone then cancels the upload.
+ */
+async function rcJob(command, params, opts) {
+  const { jobid } = await rc(command, { ...params, _async: true });
+  return waitForJob(jobid, opts);
+}
+
 function md5File(file) {
   return new Promise((resolve, reject) => {
     const hash = crypto.createHash("md5");
@@ -136,10 +163,10 @@ async function uploadVerified(localAbs, remotePath) {
     const localMd5 = await md5File(localAbs);
     const existing = await remoteStat(remotePath).catch(() => null);
     if (!(existing && existing.size === st.size && existing.md5 === localMd5)) {
-      await rc(
+      await rcJob(
         "operations/copyfile",
         { srcFs: c.dataDir, srcRemote: rel, dstFs: c.remote, dstRemote: remotePath },
-        { timeoutMs: 30 * 60_000 }
+        { timeoutMs: 6 * 3600_000 }
       );
     }
     const remote = await remoteStat(remotePath);
@@ -186,12 +213,38 @@ async function listRemote(remotePath) {
   return Array.isArray(res.list) ? res.list : [];
 }
 
-/** Copy a folder of the rclone container (e.g. deploy backups) to Drive, no deletes. */
+/** The unfinished rclone job of a group, or null. */
+async function runningJob(group) {
+  const { jobids } = await rc("job/list");
+  for (const jobid of Array.isArray(jobids) ? jobids : []) {
+    // A finished job may expire between the two calls.
+    const job = await rc("job/status", { jobid }).catch(() => null);
+    if (job && job.group === group && !job.finished) return jobid;
+  }
+  return null;
+}
+
+/**
+ * Copy a folder of the rclone container (e.g. deploy backups) to Drive, no
+ * deletes; `*.partial` files are still being written and skipped. The copy
+ * outlives this process, and Drive allows two files of one name, so a copy that
+ * still runs from before a restart is awaited instead of started again.
+ */
 async function copyDir(srcFs, remotePath) {
-  return rc(
+  const group = `env-${remotePath}`;
+  const opts = { timeoutMs: 24 * 3600_000 };
+  const running = await runningJob(group);
+  if (running !== null) return waitForJob(running, opts);
+  return rcJob(
     "sync/copy",
-    { srcFs, dstFs: `${config().remote}${remotePath}`, createEmptySrcDirs: false },
-    { timeoutMs: 60 * 60_000 }
+    {
+      srcFs,
+      dstFs: `${config().remote}${remotePath}`,
+      createEmptySrcDirs: false,
+      _filter: { ExcludeRule: ["*.partial"] },
+      _group: group,
+    },
+    opts
   );
 }
 

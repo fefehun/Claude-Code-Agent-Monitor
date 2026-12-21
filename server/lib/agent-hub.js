@@ -267,8 +267,17 @@ function send(ws, message) {
 }
 
 /** True when the machine's agent is connected right now. */
+/** Agents report every minute; an older report proves nothing. */
+const RUNNING_SESSION_MAX_AGE_MS = 5 * 60_000;
+
 function isOnline(id) {
   return connections.has(id);
+}
+
+/** Whether the session's connected machine recently reported it as running. */
+function isSessionRunning(machineId, sessionId) {
+  const census = connections.get(machineId)?.census;
+  return !!census?.sessions?.has(sessionId) && Date.now() - census.at < RUNNING_SESSION_MAX_AGE_MS;
 }
 
 /** Home directory the connected agent reported (Run page default cwd). */
@@ -418,6 +427,13 @@ function handleMessage(machineId, conn, raw) {
         available: msg.available === true,
         cwds: new Set(cwds),
         count: Number.isFinite(msg.count) ? msg.count : cwds.length,
+        // Running session ids with their registry status (extension 1.10.0+).
+        sessions: new Map(
+          (Array.isArray(msg.sessions) ? msg.sessions : [])
+            .filter((s) => s && typeof s.id === "string" && s.id)
+            .slice(0, 1000)
+            .map((s) => [s.id, typeof s.status === "string" ? s.status : null])
+        ),
       };
       try {
         bridge.census(machineId, conn.census);
@@ -686,6 +702,7 @@ module.exports = {
   getMachine,
   initAgentHub,
   isOnline,
+  isSessionRunning,
   listMachines,
   openStream,
   publicMachine,

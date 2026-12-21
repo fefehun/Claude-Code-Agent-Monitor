@@ -30,6 +30,11 @@ process.env.DASHBOARD_GDRIVE_RC_PASS = "rc-pass";
 
 let corruptUploads = false;
 const calls = [];
+/** rclone background jobs. */
+const jobs = [];
+/** While set, jobs run until the test finishes them. */
+let holdJobs = false;
+const heldJobs = [];
 const fake = http.createServer((req, res) => {
   let body = "";
   req.on("data", (c) => (body += c));
@@ -55,7 +60,32 @@ const fake = http.createServer((req, res) => {
           .split("/")
           .filter(Boolean)
       );
+    if (p._async) {
+      const jobid = jobs.length + 1;
+      jobs.push({ id: jobid, group: p._group || `job/${jobid}`, command: cmd, finished: false });
+      const finish = () => {
+        const job = jobs[jobid - 1];
+        try {
+          if (cmd === "operations/copyfile") {
+            const dest = remote(p.dstRemote);
+            fs.mkdirSync(path.dirname(dest), { recursive: true });
+            const src = fs.readFileSync(path.join(p.srcFs, p.srcRemote));
+            fs.writeFileSync(dest, corruptUploads ? Buffer.concat([src, Buffer.from("x")]) : src);
+          } else if (/fail/.test(p.srcFs)) throw new Error("upload refused");
+          Object.assign(job, { finished: true, success: true });
+        } catch (err) {
+          Object.assign(job, { finished: true, success: false, error: err.message });
+        }
+      };
+      if (holdJobs) heldJobs.push(finish);
+      else setTimeout(finish, 20);
+      return ok({ jobid });
+    }
     switch (cmd) {
+      case "job/list":
+        return ok({ jobids: jobs.map((j) => j.id) });
+      case "job/status":
+        return ok(jobs[p.jobid - 1]);
       case "operations/about":
         return ok({ total: 1 });
       case "vfs/forget":
@@ -63,13 +93,6 @@ const fake = http.createServer((req, res) => {
       case "operations/mkdir":
         fs.mkdirSync(remote(p.remote), { recursive: true });
         return ok({});
-      case "operations/copyfile": {
-        const dest = remote(p.dstRemote);
-        fs.mkdirSync(path.dirname(dest), { recursive: true });
-        const src = fs.readFileSync(path.join(p.srcFs, p.srcRemote));
-        fs.writeFileSync(dest, corruptUploads ? Buffer.concat([src, Buffer.from("x")]) : src);
-        return ok({});
-      }
       case "operations/stat": {
         const file = remote(p.remote);
         if (!fs.existsSync(file)) return ok({ item: null });
@@ -255,5 +278,25 @@ describe("Google Drive storage tier", () => {
     assert.ok(!dirs.includes("2000-01-01-00-00"), "expired backup pruned");
     assert.equal(dirs.length, 1);
     assert.ok(fs.existsSync(path.join(DRIVE, "db-backups", dirs[0], "dashboard.db.gz")));
+  });
+
+  it("copies a folder as a background job and joins one that is still running", async () => {
+    const { copyDir } = require("../lib/gdrive");
+    const copies = () => jobs.filter((j) => j.command === "sync/copy").length;
+    await copyDir("/envbackups", "backups");
+    assert.equal(copies(), 1);
+    holdJobs = true;
+    const first = copyDir("/envbackups", "backups");
+    while (copies() < 2) await new Promise((r) => setTimeout(r, 5));
+    const listed = calls.filter((c) => c === "job/list").length;
+    const second = copyDir("/envbackups", "backups");
+    while (calls.filter((c) => c === "job/list").length === listed)
+      await new Promise((r) => setTimeout(r, 5));
+    await new Promise((r) => setTimeout(r, 100));
+    holdJobs = false;
+    heldJobs.forEach((finish) => finish());
+    await Promise.all([first, second]);
+    assert.equal(copies(), 2, "the second caller waited for the running copy");
+    await assert.rejects(copyDir("/fail", "backups"), /upload refused/);
   });
 });

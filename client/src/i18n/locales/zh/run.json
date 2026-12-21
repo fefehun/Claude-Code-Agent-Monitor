@@ -188,5 +188,19 @@
     "session": "会话",
     "envelopes": "事件",
     "duration": "已用时"
+  },
+  "running": {
+    "title": "向运行中的会话发送消息",
+    "hint": "打开该会话的对话，消息输入框在底部。每台机器在扩展设置 Remote Input: Sessions 中选择会话。",
+    "ready": "空闲",
+    "unavailable": "不可用",
+    "offline": "离线",
+    "none": "没有运行中的会话接受消息",
+    "oldExtension": "需要扩展 1.10.0 或更高版本",
+    "state": {
+      "EBUSY": "工作中",
+      "EWAITING": "等待回答",
+      "ENOTERMINAL": "终端未打开"
+    }
   }
 }

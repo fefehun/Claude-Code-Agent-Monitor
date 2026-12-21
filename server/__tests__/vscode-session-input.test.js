@@ -144,6 +144,11 @@ describe("sending", () => {
     const [other, mine] = [terminal(otherPid), terminal(claudePid)];
     const i = input([other, mine]);
     assert.deepEqual(await i.status(ID), { allowed: true, ready: true, reason: null });
+    const listed = await i.list();
+    assert.deepEqual(
+      listed.map(({ id, ready }) => ({ id, ready })),
+      [{ id: ID, ready: true }]
+    );
     assert.deepEqual(await i.send(ID, text), { delivered: true, exact: true });
     assert.deepEqual(prompts(), [text]);
     assert.deepEqual(other.sent, []);
@@ -170,6 +175,7 @@ describe("sending", () => {
     register();
     const denied = input([t], { patterns: ["other"] });
     assert.equal((await denied.status(ID)).allowed, false);
+    assert.deepEqual(await denied.list(), []);
     await assert.rejects(denied.send(ID, "x"), { code: "EINPUTDISABLED", status: 403 });
     await assert.rejects(denied.sendHere(ID, "x"), { code: "EINPUTDISABLED" });
     assert.deepEqual(t.sent, []);

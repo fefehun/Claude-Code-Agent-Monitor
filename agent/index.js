@@ -17,6 +17,7 @@ const path = require("node:path");
 const WebSocket = require("ws");
 const { agentLockFile, getMachineIdentity } = require("../scripts/lib/machine-identity");
 const { Uploader } = require("./uploader");
+const { runningSessions } = require("./live-sessions");
 const { createHandlers, createStreamHandlers } = require("./handlers");
 
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
@@ -677,6 +678,14 @@ class CcamAgent extends EventEmitter {
   }
 
   async _census() {
+    // Claude Code's own list of running sessions; exact where a process's
+    // working directory is only a hint (a session can move to a subfolder).
+    let sessions = [];
+    try {
+      sessions = runningSessions([this.identity.claudeHome]);
+    } catch {
+      /* the working-directory census below still works */
+    }
     try {
       const liveness = require("../server/lib/session-liveness");
       const probe = await liveness.probeLiveCwdsAsync("claude", { agentLocal: true });
@@ -685,9 +694,10 @@ class CcamAgent extends EventEmitter {
         available: !!probe.available,
         cwds: [...probe.cwds],
         count: probe.cwds.size,
+        sessions,
       });
     } catch (err) {
-      this._send({ type: "census", available: false, cwds: [], count: 0 });
+      this._send({ type: "census", available: false, cwds: [], count: 0, sessions });
       this.lastError = err.message;
     }
   }

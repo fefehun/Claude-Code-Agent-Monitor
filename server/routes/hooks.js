@@ -987,6 +987,7 @@ const processEvent = db.transaction((hookType, data, origin = null) => {
       );
       const now = new Date().toISOString();
       for (const stale of staleSessions) {
+        if (agentHub.isSessionRunning(stale.machine_id, stale.id)) continue; // idle, not gone
         const staleAgents = stmts.listAgentsBySession.all(stale.id);
         for (const agent of staleAgents) {
           if (agent.status !== "completed" && agent.status !== "error") {
@@ -1684,8 +1685,55 @@ function resyncMachineSession(machineId, sessionId) {
 
 /** Liveness for one machine's sessions from its agent's process census. */
 function machineLivenessReap(machineId, census) {
-  if (!census || !census.available) return;
-  livenessReap({ provider: "claude", machineId, _probe: { available: true, cwds: census.cwds } });
+  if (!census) return;
+  reviveRunningSessions(machineId, census.sessions);
+  if (!census.available) return;
+  livenessReap({
+    provider: "claude",
+    machineId,
+    _probe: { available: true, cwds: census.cwds },
+    _running: census.sessions,
+  });
+}
+
+/** A session that ended this recently may still be in a census taken before. */
+const REVIVE_AFTER_MS = 60_000;
+
+/**
+ * Reopen a machine's sessions that were closed while they kept running (the
+ * machine was offline, or the process looked gone). Activity times stay as
+ * they are: nothing happened in the session.
+ */
+function reviveRunningSessions(machineId, running) {
+  if (!running || !running.size) return;
+  const closed = db
+    .prepare(
+      `SELECT id, ended_at, updated_at FROM sessions
+       WHERE machine_id = ? AND status IN ('completed', 'abandoned')
+         AND id IN (SELECT value FROM json_each(?))`
+    )
+    .all(machineId, JSON.stringify([...running.keys()]));
+  for (const sess of closed) {
+    if (Date.now() - (Date.parse(sess.ended_at) || 0) < REVIVE_AFTER_MS) continue;
+    const working = running.get(sess.id) === "busy";
+    const since = working ? null : sess.updated_at;
+    const reason = working ? null : "stop";
+    db.transaction(() => {
+      db.prepare(
+        `UPDATE sessions SET status = 'active', ended_at = NULL,
+           awaiting_input_since = ?, awaiting_reason = ? WHERE id = ?`
+      ).run(since, reason, sess.id);
+      db.prepare(
+        `UPDATE agents SET status = ?, ended_at = NULL, current_tool = NULL,
+           awaiting_input_since = ?, awaiting_reason = ?
+         WHERE session_id = ? AND type = 'main' AND status = 'completed'`
+      ).run(working ? "working" : "waiting", since, reason, sess.id);
+    })();
+    broadcast("session_updated", stmts.getSession.get(sess.id));
+    for (const agent of stmts.listAgentsBySession.all(sess.id)) {
+      if (agent.type === "main") broadcast("agent_updated", agent);
+    }
+  }
 }
 
 router.post("/event", (req, res) => {
@@ -2223,6 +2271,7 @@ function livenessReap({
   _probe,
   _rollouts,
   _before,
+  _running,
 } = {}) {
   const fs = require("fs");
   const path = require("path");
@@ -2247,6 +2296,7 @@ function livenessReap({
   if (!probe.available && !rolloutProbe?.available) return;
   const now = Date.now();
   for (const sess of activeSessions) {
+    if (_running?.has(sess.id)) continue;
     if (_before && (!_before.has(sess.id) || _before.get(sess.id) !== livenessEpoch(sess)))
       continue;
     if (rolloutProbe?.available && sess.transcript_path) {

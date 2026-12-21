@@ -26,7 +26,12 @@ const fs = require("fs");
 const net = require("net");
 const os = require("os");
 const path = require("path");
-const { execFileSync } = require("child_process");
+
+/** Bundled copy in the packaged extension, the repository's otherwise. */
+const bundled = path.join(__dirname, "agent-runtime", "agent", "live-sessions.js");
+const { liveSessions, processInfo } = require(
+  fs.existsSync(bundled) ? bundled : path.join(__dirname, "..", "agent", "live-sessions.js")
+);
 
 const SESSION_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{7,127}$/;
 const MAX_TEXT_CHARS = 10_000;
@@ -84,28 +89,6 @@ function cleanText(text) {
   return clean;
 }
 
-/** `{ ppid, start }` of a process, or null when it is gone (or unsupported). */
-function processInfo(pid) {
-  if (process.platform === "linux") {
-    try {
-      const stat = fs.readFileSync(`/proc/${pid}/stat`, "utf8");
-      const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
-      return { ppid: Number(fields[1]), start: fields[19] };
-    } catch {
-      return null;
-    }
-  }
-  if (process.platform === "darwin") {
-    try {
-      const out = execFileSync("ps", ["-o", "ppid=", "-p", String(pid)], { encoding: "utf8" });
-      return { ppid: Number(out.trim()), start: null };
-    } catch {
-      return null;
-    }
-  }
-  return null;
-}
-
 /** The pid and all its ancestors. */
 function ancestors(pid, info = processInfo) {
   const chain = new Set();
@@ -117,35 +100,6 @@ function ancestors(pid, info = processInfo) {
     current = next.ppid;
   }
   return chain;
-}
-
-/** Live registry entries of a session id (stale files of dead processes are skipped). */
-function liveSessions(claudeDirs, sessionId, info = processInfo) {
-  const found = new Map();
-  for (const dir of claudeDirs) {
-    let files = [];
-    try {
-      files = fs.readdirSync(path.join(dir, "sessions"));
-    } catch {
-      continue;
-    }
-    for (const file of files) {
-      if (!/^\d+\.json$/.test(file)) continue;
-      let entry;
-      try {
-        entry = JSON.parse(fs.readFileSync(path.join(dir, "sessions", file), "utf8"));
-      } catch {
-        continue;
-      }
-      if (!entry || entry.sessionId !== sessionId || !Number.isInteger(entry.pid)) continue;
-      const proc = info(entry.pid);
-      if (!proc) continue;
-      // A recycled pid is another process.
-      if (proc.start && entry.procStart && String(entry.procStart) !== proc.start) continue;
-      found.set(entry.pid, entry);
-    }
-  }
-  return [...found.values()];
 }
 
 /** The session's main transcript file, or null. */
@@ -371,6 +325,18 @@ class SessionInput {
     return target
       ? { allowed: true, ready: true, reason: null }
       : { allowed: true, ready: false, reason: "ENOTERMINAL" };
+  }
+
+  /** Every running session that accepts messages, with its current state. */
+  async list() {
+    const names = new Map();
+    for (const entry of liveSessions(this.claudeDirs())) {
+      if (nameAllowed(entry.name, this.patterns())) names.set(entry.sessionId, entry.name);
+    }
+    const sessions = await Promise.all(
+      [...names].map(async ([id, name]) => ({ id, name, ...(await this.status(id)) }))
+    );
+    return sessions.filter((s) => s.allowed).sort((a, b) => a.name.localeCompare(b.name));
   }
 
   /** Deliver a message through whichever window shows the session's terminal. */

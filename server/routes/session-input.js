@@ -28,6 +28,37 @@ function machineSession(req, res) {
   return session;
 }
 
+// GET /api/sessions/input - the running sessions that accept messages, per
+// machine; `reason` says why a machine lists none. Offline machines are listed
+// too, so a missing session is explained.
+router.get("/input", async (_req, res) => {
+  if (!getDashboardToken()) return res.json({ reason: "ENOTOKEN", machines: [] });
+  const machines = agentHub.listMachines().filter((m) => !m.revoked && m.agent_version);
+  const list = await Promise.all(
+    machines.map(async ({ id, online }) => {
+      if (!online) return { id, reason: "ENOAGENT", sessions: [] };
+      try {
+        const result = await agentHub.rpc(id, "session.input.list");
+        const sessions = (Array.isArray(result?.sessions) ? result.sessions : [])
+          // Only sessions the dashboard can open.
+          .filter((s) => stmts.getSession.get(String(s?.id))?.machine_id === id)
+          .map((s) => ({
+            id: s.id,
+            name: String(s.name || s.id).slice(0, 200),
+            ready: s.ready === true,
+            reason: typeof s.reason === "string" ? s.reason : null,
+          }));
+        return { id, reason: null, sessions };
+      } catch (err) {
+        // EBADMETHOD: an agent older than extension 1.10.0.
+        const reason = err.code === "EBADMETHOD" ? "EUNSUPPORTED" : err.code || "EFAILED";
+        return { id, reason, sessions: [] };
+      }
+    })
+  );
+  return res.json({ reason: null, machines: list });
+});
+
 router.get("/:id/input", async (req, res) => {
   const session = machineSession(req, res);
   if (!session) return;

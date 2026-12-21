@@ -171,6 +171,10 @@ function createHandlers(ctx) {
       return ctx.sessionInput.status(sessionId);
     },
 
+    async "session.input.list"() {
+      return { sessions: ctx.sessionInput ? await ctx.sessionInput.list() : [] };
+    },
+
     async "session.input.send"({ session_id: sessionId, text }) {
       if (!ctx.sessionInput) {
         throw fail("EINPUTDISABLED", "this machine does not accept session messages", 403);

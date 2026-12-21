@@ -2086,7 +2086,7 @@ const stmts = {
   // rows created before provider-aware remote sync. A stuck or failed provider
   // falls through to the ordinary stale rule instead of leaving cards waiting.
   findStaleSessions: db.prepare(
-    `SELECT s.id FROM sessions s
+    `SELECT s.id, s.machine_id FROM sessions s
      LEFT JOIN remote_sources rs ON rs.id = s.source
      WHERE s.status = 'active' AND s.id != ?
        AND s.updated_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-' || ? || ' minutes')

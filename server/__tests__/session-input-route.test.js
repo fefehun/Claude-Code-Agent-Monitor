@@ -30,6 +30,10 @@ let agent;
 const sent = [];
 const sessionInput = {
   status: async (id) => ({ allowed: id === "machine-session", ready: true, reason: null }),
+  list: async () => [
+    { id: "machine-session", name: "manager", allowed: true, ready: false, reason: "EBUSY" },
+    { id: "unknown-session", name: "not on the dashboard", allowed: true, ready: true },
+  ],
   send: async (id, text) => {
     if (text === "busy") {
       throw Object.assign(new Error("the session is working"), { code: "EBUSY", status: 409 });
@@ -110,6 +114,27 @@ describe("session input routes", () => {
     assert.equal(busy.body.error.code, "EBUSY");
     assert.equal((await call("POST", "machine-session", { text: " " })).status, 400);
     assert.equal((await call("GET", "missing")).status, 404);
+  });
+
+  it("list the messageable running sessions of every machine, and why there are none", async () => {
+    const targets = async () => {
+      const res = await fetch(`${base}/api/sessions/input`, {
+        headers: { "x-dashboard-token": TOKEN },
+      });
+      return res.json();
+    };
+    delete process.env.DASHBOARD_TOKEN;
+    assert.deepEqual(await targets(), { reason: "ENOTOKEN", machines: [] });
+    process.env.DASHBOARD_TOKEN = TOKEN;
+    const id = agent.identity.id;
+    const sessions = [{ id: "machine-session", name: "manager", ready: false, reason: "EBUSY" }];
+    assert.deepEqual(await targets(), { reason: null, machines: [{ id, reason: null, sessions }] });
+    agent.stop();
+    for (let i = 0; i < 50 && hub.isOnline(id); i++) await new Promise((r) => setTimeout(r, 50));
+    assert.deepEqual((await targets()).machines, [{ id, reason: "ENOAGENT", sessions: [] }]);
+    agent = newAgent(sessionInput);
+    agent.start();
+    await online(agent);
   });
 
   it("are off for host sessions, agents that cannot type, and offline machines", async () => {

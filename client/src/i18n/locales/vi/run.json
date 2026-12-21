@@ -188,5 +188,19 @@
     "session": "Session",
     "envelopes": "Sự kiện",
     "duration": "Đã chạy"
+  },
+  "running": {
+    "title": "Nhắn tin cho phiên đang chạy",
+    "hint": "Mở hội thoại của phiên, ô nhắn tin ở dưới cùng. Mỗi máy chọn các phiên trong cài đặt tiện ích Remote Input: Sessions.",
+    "ready": "Sẵn sàng",
+    "unavailable": "Không khả dụng",
+    "offline": "Ngoại tuyến",
+    "none": "Không có phiên đang chạy nào nhận tin nhắn",
+    "oldExtension": "Cần tiện ích 1.10.0 trở lên",
+    "state": {
+      "EBUSY": "Đang làm việc",
+      "EWAITING": "Đang chờ câu trả lời",
+      "ENOTERMINAL": "Terminal chưa mở"
+    }
   }
 }

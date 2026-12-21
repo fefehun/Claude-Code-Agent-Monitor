@@ -188,5 +188,19 @@
     "session": "Sesión",
     "envelopes": "Eventos",
     "duration": "Transcurrido"
+  },
+  "running": {
+    "title": "Enviar un mensaje a una sesión en ejecución",
+    "hint": "Abre la conversación de la sesión, con el campo de mensaje al final. Cada máquina elige sus sesiones en el ajuste de la extensión Remote Input: Sessions.",
+    "ready": "Lista",
+    "unavailable": "No disponible",
+    "offline": "Sin conexión",
+    "none": "Ninguna sesión en ejecución acepta mensajes",
+    "oldExtension": "Requiere la extensión 1.10.0 o posterior",
+    "state": {
+      "EBUSY": "Trabajando",
+      "EWAITING": "Esperando una respuesta",
+      "ENOTERMINAL": "Terminal no abierta"
+    }
   }
 }
