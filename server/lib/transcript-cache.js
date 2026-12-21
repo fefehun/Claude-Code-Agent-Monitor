@@ -18,7 +18,12 @@ const {
   rememberUsageContribution,
 } = require("./token-usage");
 
-const MAX_CACHE_ENTRIES = 200;
+const MAX_CACHE_ENTRIES = 1000;
+/**
+ * Files from this size on are expensive to read again: they are evicted last,
+ * and with `background` their first read runs in a worker thread.
+ */
+const LARGE_FILE_BYTES = 16 * 1024 * 1024;
 
 // Marker text Claude Code writes into the transcript when a turn is cancelled
 // by the user (Esc). The synthetic entry is `type:"user"` and also carries an
@@ -132,7 +137,23 @@ function appendRecentUserMessage(messages, value) {
 }
 
 class TranscriptCache {
-  constructor(maxEntries = MAX_CACHE_ENTRIES) {
+  /**
+   * @param {number} [maxEntries]
+   * @param {object} [opts]
+   * @param {boolean} [opts.background] Read whole large files in a worker.
+   *   `extract` then returns the last known result (or null) and `isPending`
+   *   is true until the read finished.
+   * @param {(transcriptPath: string) => void} [opts.onReady] Called after a
+   *   background read that a caller other than a periodic scan waited for.
+   * @param {number} [opts.largeFileBytes]
+   */
+  constructor(maxEntries = MAX_CACHE_ENTRIES, opts = {}) {
+    this._background = opts.background === true;
+    this._onReady = opts.onReady || null;
+    this._largeFileBytes = opts.largeFileBytes || LARGE_FILE_BYTES;
+    /** Background reads: path → whether a non-periodic caller wants the result. */
+    this._pending = new Map();
+    this._worker = null;
     this._cache = new Map();
     this._maxEntries = maxEntries;
     this._hits = 0;
@@ -144,7 +165,7 @@ class TranscriptCache {
    * Uses stat-based caching with incremental reads for append-only growth.
    * Returns null if file doesn't exist or has no data.
    */
-  extract(transcriptPath) {
+  extract(transcriptPath, { periodic = false } = {}) {
     if (!transcriptPath) return null;
     try {
       let stat;
@@ -165,6 +186,7 @@ class TranscriptCache {
       this._misses++;
       // File shrunk or first read → full re-read
       if (!cached || stat.size < cached.bytesRead) {
+        if (this._readInBackground(key, stat.size, periodic)) return cached?.result || null;
         const result = this._fullRead(transcriptPath);
         this._set(key, { mtimeMs: stat.mtimeMs, size: stat.size, bytesRead: stat.size, result });
         return result;
@@ -244,6 +266,7 @@ class TranscriptCache {
       }
 
       // Same size, different mtime — content may have been rewritten (compaction)
+      if (this._readInBackground(key, stat.size, periodic)) return cached.result;
       const result = this._fullRead(transcriptPath);
       this._set(key, { mtimeMs: stat.mtimeMs, size: stat.size, bytesRead: stat.size, result });
       return result;
@@ -257,7 +280,7 @@ class TranscriptCache {
    * Replacement for findCompactionsInFile — uses the same cache, no duplicate reads.
    */
   extractCompactions(transcriptPath) {
-    const result = this.extract(transcriptPath);
+    const result = this.extract(transcriptPath, { periodic: true });
     if (!result || !result.compaction) return [];
     return result.compaction.entries.map((e) => ({ ...e }));
   }
@@ -876,11 +899,71 @@ class TranscriptCache {
     // Delete first so re-insertion moves key to end of Map iteration order
     this._cache.delete(key);
     this._cache.set(key, entry);
-    // Evict oldest entries (first in Map iteration order) if over limit
+    // Evict oldest entries (first in Map iteration order) if over limit, small
+    // files first: a session with hundreds of subagents must not push out the
+    // main transcripts, whose gigabytes would be read again on every scan.
     while (this._cache.size > this._maxEntries) {
-      const oldest = this._cache.keys().next().value;
-      this._cache.delete(oldest);
+      let victim = null;
+      for (const [path, cached] of this._cache) {
+        if (path === key) continue;
+        victim ??= path;
+        if (!(cached.size >= this._largeFileBytes)) {
+          victim = path;
+          break;
+        }
+      }
+      this._cache.delete(victim ?? key);
     }
+  }
+
+  /** True while a large transcript is being read; its result is not complete yet. */
+  isPending(transcriptPath) {
+    return this._pending.has(transcriptPath);
+  }
+
+  /** Queue a whole read in the worker; false when it has to be done right here. */
+  _readInBackground(transcriptPath, size, periodic) {
+    if (!this._background || size < this._largeFileBytes) return false;
+    const queued = this._pending.get(transcriptPath);
+    this._pending.set(transcriptPath, queued || !periodic);
+    if (queued !== undefined) return true;
+    try {
+      this._worker ??= this._startWorker();
+      this._worker.postMessage(transcriptPath);
+      return true;
+    } catch (err) {
+      this._workerFailed(err);
+      return false;
+    }
+  }
+
+  _startWorker() {
+    const { Worker } = require("node:worker_threads");
+    const worker = new Worker(require.resolve("./transcript-cache-worker.js"), {
+      resourceLimits: { maxOldGenerationSizeMb: 256 },
+    });
+    worker.on("message", ({ path, entry }) => {
+      if (worker !== this._worker) return;
+      const wanted = this._pending.get(path);
+      this._pending.delete(path);
+      if (entry) this._set(path, entry);
+      if (!this._pending.size) {
+        this._worker = null;
+        void worker.terminate();
+      }
+      if (entry && wanted) this._onReady?.(path);
+    });
+    worker.on("error", (err) => worker === this._worker && this._workerFailed(err));
+    worker.unref();
+    return worker;
+  }
+
+  /** Without a working worker, large files are read in this thread again. */
+  _workerFailed(err) {
+    console.warn(`[transcript-cache] background reads disabled: ${err.message}`);
+    this._background = false;
+    this._worker = null;
+    this._pending.clear();
   }
 
   /** Trim an array in-place to keep only the last `maxLen` items. No-op on falsy. */

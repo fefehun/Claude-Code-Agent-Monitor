@@ -53,7 +53,30 @@ const {
 const router = Router();
 
 // Shared cache instance — reused by periodic compaction scanner via router.transcriptCache
-const transcriptCache = new TranscriptCache();
+const transcriptCache = new TranscriptCache(undefined, {
+  background: true,
+  onReady: applyCompletedTranscript,
+});
+
+/** A hook or sync needed a large transcript that has only now been read. */
+function applyCompletedTranscript(transcriptPath) {
+  try {
+    const session = db
+      .prepare("SELECT id, cwd, machine_id FROM sessions WHERE transcript_path = ? LIMIT 1")
+      .get(transcriptPath);
+    if (!session) return;
+    if (session.machine_id) resyncMachineSession(session.machine_id, session.id);
+    else {
+      processEvent("RemoteSync", {
+        session_id: session.id,
+        transcript_path: transcriptPath,
+        cwd: session.cwd,
+      });
+    }
+  } catch (err) {
+    console.warn(`[HOOKS] transcript follow-up failed: ${err.message}`);
+  }
+}
 
 /**
  * Add flat Claude subagent transcript usage to the main transcript totals.
@@ -1675,6 +1698,8 @@ function resyncMachineSession(machineId, sessionId) {
   } catch {
     /* the scan falls back to the stored session.model */
   }
+  // It needs the main transcript's models; `applyCompletedTranscript` follows up.
+  if (transcriptCache.isPending(mainAbs)) return;
   scanAndImportSubagents(dbModule, sessionId, mainAbs, { parentModels })
     .then(({ created, reparented }) => {
       if (created > 0 || reparented > 0) {
@@ -1857,9 +1882,12 @@ router.post("/event", (req, res) => {
     } catch {
       /* fall back to stored session.model inside the scan */
     }
-    scanAndImportSubagents(dbModule, data.session_id, data.transcript_path, {
-      parentModels: parentTokenModels,
-    })
+    const scan = transcriptCache.isPending(data.transcript_path)
+      ? Promise.resolve({ created: 0, reparented: 0 }) // needs the main transcript's models
+      : scanAndImportSubagents(dbModule, data.session_id, data.transcript_path, {
+          parentModels: parentTokenModels,
+        });
+    scan
       .then(({ created, reparented }) => {
         if (created > 0 || reparented > 0) {
           // Nudge SessionDetail to refetch — the page already debounces
@@ -2019,7 +2047,7 @@ async function watchdogTick() {
 
       // Use cache directly (stat-based detection handles staleness automatically).
       // Don't invalidate — it defeats caching and forces full re-reads every 15s.
-      const result = transcriptCache.extract(tPath);
+      const result = transcriptCache.extract(tPath, { periodic: true });
       if (!result) continue;
 
       // Pick up a /rename or fresh ai-title even when no hook fired for it —
@@ -3019,6 +3047,8 @@ function syncRemoteTranscript(sessionId, mainAbs, meta) {
   } catch {
     /* the scan falls back to the stored session.model */
   }
+  // It needs the main transcript's models; `applyCompletedTranscript` follows up.
+  if (transcriptCache.isPending(mainAbs)) return;
   scanAndImportSubagents(dbModule, sessionId, mainAbs, { parentModels })
     .then(({ created, reparented }) => {
       if (created > 0 || reparented > 0) {
