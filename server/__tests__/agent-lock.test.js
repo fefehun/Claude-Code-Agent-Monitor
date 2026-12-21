@@ -83,4 +83,32 @@ describe("agent machine lock", () => {
     a.ws = null;
     a.stop();
   });
+
+  it("abandons an attempt that never completes and frees the machine", async () => {
+    // Accepts connections but never answers the dashboard hello.
+    const { WebSocketServer } = WebSocket;
+    const wss = new WebSocketServer({ port: 0, host: "127.0.0.1" });
+    let attempts = 0;
+    wss.on("connection", () => attempts++);
+    await new Promise((r) => wss.on("listening", r));
+    const home = path.join(ROOT, "home-hang");
+    fs.mkdirSync(path.join(home, "projects"), { recursive: true });
+    const a = new CcamAgent({
+      serverUrl: `http://127.0.0.1:${wss.address().port}`,
+      token: "t",
+      claudeHome: home,
+      exportClaudeHome: false,
+      connectTimeoutMs: 200,
+    });
+    a.start();
+    await new Promise((r) => setTimeout(r, 100));
+    assert.equal(a.state, "connecting");
+    assert.equal(fs.existsSync(a.lock.file), true);
+    await new Promise((r) => setTimeout(r, 500));
+    assert.equal(attempts, 1);
+    assert.equal(a.state, "offline");
+    assert.equal(fs.existsSync(a.lock.file), false, "another window may take over");
+    a.stop();
+    wss.close();
+  });
 });

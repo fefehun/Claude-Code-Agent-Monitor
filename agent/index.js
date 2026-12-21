@@ -45,6 +45,14 @@ const LOCK_HEARTBEAT_MS = 10_000;
  */
 const SERVER_SILENCE_MS = 75_000;
 const SILENCE_CHECK_MS = 15_000;
+/**
+ * An attempt that is not online by then is abandoned. Inside a VS Code window
+ * whose browser tab was closed, an HTTPS request never even starts: VS Code
+ * first asks the (gone) window for its proxy settings.
+ */
+const CONNECT_TIMEOUT_MS = 30_000;
+/** Pause after giving up; longer than the 10 s standby poll of other windows. */
+const GIVE_UP_PAUSE_MS = 25_000;
 /** After the dashboard replaced this connection with a newer one for the same machine. */
 const REPLACED_RETRY_MS = 60_000;
 
@@ -174,6 +182,7 @@ class CcamAgent extends EventEmitter {
     this.streams = new Map();
     this.timers = [];
     this.backoffMs = 1000;
+    this.connectTimeoutMs = opts.connectTimeoutMs || CONNECT_TIMEOUT_MS;
     this.stopped = true;
     this.lock = new MachineLock(this.identity.claudeHome);
     // Agent Config operations read CLAUDE_HOME through claude-home.js.
@@ -286,6 +295,9 @@ class CcamAgent extends EventEmitter {
       return;
     }
     this.ws = ws;
+    clearTimeout(this.connectTimer);
+    this.connectTimer = setTimeout(() => this._abandonConnect(ws), this.connectTimeoutMs);
+    this.connectTimer.unref?.();
     ws.on("unexpected-response", (_req, res) => {
       const code = res.statusCode;
       const reason =
@@ -333,6 +345,8 @@ class CcamAgent extends EventEmitter {
       this._onMessage(raw);
     });
     ws.on("close", (code, reasonBuf) => {
+      if (this.ws !== ws) return; // abandoned attempt
+      clearTimeout(this.connectTimer);
       const reason = reasonBuf ? reasonBuf.toString() : "";
       this.ws = null;
       for (const [, entry] of this.acks) entry.resolve(null);
@@ -376,6 +390,24 @@ class CcamAgent extends EventEmitter {
     ws.on("error", (err) => {
       this.lastError = err.message;
     });
+  }
+
+  /**
+   * The attempt neither connected nor failed. Release the machine so that the
+   * agent of a window that is still open can take over, then try again.
+   */
+  _abandonConnect(ws) {
+    if (this.stopped || this.ws !== ws || this.state === "online") return;
+    this.ws = null;
+    ws.on("error", () => {});
+    try {
+      ws.terminate();
+    } catch {
+      /* never opened */
+    }
+    this._setState("offline", "the connection attempt timed out");
+    this.lock.release();
+    this._later(() => this._connectWhenLocked(), GIVE_UP_PAUSE_MS);
   }
 
   _scheduleReconnect(reason) {
@@ -424,6 +456,7 @@ class CcamAgent extends EventEmitter {
     if (!msg || typeof msg.type !== "string") return;
     switch (msg.type) {
       case "hello.ack":
+        clearTimeout(this.connectTimer);
         this._setState("online", null);
         this._startLoops();
         break;
@@ -605,6 +638,7 @@ class CcamAgent extends EventEmitter {
     this.stopped = true;
     if (this.lockTimer) clearInterval(this.lockTimer);
     this.lockTimer = null;
+    clearTimeout(this.connectTimer);
     this._stopLoops();
     for (const t of this.timers) clearTimeout(t);
     this.timers = [];

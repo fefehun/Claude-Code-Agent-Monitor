@@ -128,6 +128,10 @@ proxy keeps the old socket open — the agent drops a connection the dashboard
 has not pinged for 75 s), with a backoff of at most 30 s. Only one agent per
 Claude `projects/` folder is active; its lock is refreshed every 10 s even while
 reconnecting, so other windows stay in standby instead of taking the machine over.
+An agent whose browser tab was closed cannot open a new connection (VS Code waits
+for the closed window); after 30 s it gives the machine up to a window that is
+still open. With no window open, the machine is offline after a dashboard restart
+until you open one.
 
 **Messages from the dashboard.** Sessions listed in
 `remoteInput.sessions` get a message field in the dashboard's Conversation tab.
