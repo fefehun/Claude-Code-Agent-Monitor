@@ -674,6 +674,8 @@
     "hooksOnly": "Hooks only — no agent yet",
     "revoked": "Revoked",
     "agentVersion": "agent {{version}}",
+    "extensionVersion": "Extension {{version}}",
+    "extensionOld": "Extension older than 1.9.0",
     "lastSeen": "Last seen {{time}}",
     "lastHook": "Last hook {{time}}",
     "liveProcesses_one": "{{count}} live claude process",

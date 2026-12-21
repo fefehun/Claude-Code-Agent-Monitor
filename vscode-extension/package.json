@@ -2,7 +2,7 @@
   "name": "claude-code-agent-monitor",
   "displayName": "Claude Code Agent Monitor (fefehun)",
   "description": "Professional integrated dashboard for monitoring Claude Code AI agent activity, token usage, and costs directly in VS Code.",
-  "version": "1.8.1",
+  "version": "1.9.0",
   "publisher": "fefehun",
   "engines": {
     "vscode": "^1.75.0"

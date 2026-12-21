@@ -17,6 +17,8 @@ const path = require("path");
 const { SETTINGS_SECTION, configuredServerUrl } = require("./connection");
 const { applyHookSettings, resolveClaudeDirs } = require("./hook-installer");
 
+const EXTENSION_VERSION = require("./package.json").version;
+
 /** SecretStorage key used by 1.4.x; still read as a fallback. */
 const AGENT_TOKEN_SECRET_KEY = "claudeCodeAgentMonitor.agentToken";
 
@@ -175,6 +177,8 @@ class AgentHost {
         projects: Array.isArray(s.projects) ? s.projects : [],
         maxFileMb: Number.isFinite(s.maxFileMb) ? s.maxFileMb : 512,
         exportClaudeHome: seen.size === 1,
+        client: "vscode",
+        version: EXTENSION_VERSION,
         sessionInput: this.sessionInput,
         log: (line) => this.log(`${home}: ${line}`),
       });

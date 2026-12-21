@@ -51,6 +51,11 @@ const SILENCE_CHECK_MS = 15_000;
  * first asks the (gone) window for its proxy settings.
  */
 const CONNECT_TIMEOUT_MS = 30_000;
+/**
+ * A lock holder offline this long is replaced. Longer than the connect timeout
+ * plus the largest backoff, so a dashboard restart does not shuffle windows.
+ */
+const HOLDER_OFFLINE_MS = 90_000;
 /** Pause after giving up; longer than the 10 s standby poll of other windows. */
 const GIVE_UP_PAUSE_MS = 25_000;
 /** After the dashboard replaced this connection with a newer one for the same machine. */
@@ -85,11 +90,26 @@ function agentSocketUrl(serverUrl) {
  * heartbeat. A lock whose heartbeat is older than LOCK_STALE_MS, or whose pid
  * is gone, is taken over.
  */
+/** Negative, zero, or positive like a sort callback; numeric `x.y.z` parts only. */
+function compareVersions(a, b) {
+  const parts = (v) =>
+    String(v)
+      .split(/[.+-]/)
+      .slice(0, 3)
+      .map((n) => Number.parseInt(n, 10) || 0);
+  const [x, y] = [parts(a), parts(b)];
+  for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0);
+  return 0;
+}
+
 class MachineLock {
-  constructor(claudeHome) {
+  constructor(claudeHome, { client = "cli", version = "0.0.0" } = {}) {
     // Per-host state dir (not inside a possibly synced Claude home).
     this.file = agentLockFile(claudeHome);
     this.held = false;
+    this.client = client;
+    this.version = version;
+    this.offlineSince = Date.now();
   }
 
   _read() {
@@ -109,21 +129,52 @@ class MachineLock {
     }
   }
 
+  /**
+   * Whether the live holder of a fresh lock must make way: a newer build
+   * replaces an older one (locks written before 1.9.0 carry no version), and
+   * any build replaces a holder that has been offline for too long. A replaced
+   * agent notices it on its next heartbeat and goes to standby.
+   */
+  _outranks(holder, now) {
+    if (!holder.version) return true;
+    if (holder.offlineSince && now - holder.offlineSince > HOLDER_OFFLINE_MS) return true;
+    return holder.client === this.client && compareVersions(this.version, holder.version) > 0;
+  }
+
+  /** Record whether this agent is connected; others read it from the lock. */
+  setOnline(online, now = Date.now()) {
+    if (online) this.offlineSince = null;
+    else if (!this.offlineSince) this.offlineSince = now;
+  }
+
   tryAcquire() {
     const current = this._read();
     const now = Date.now();
+    const mine = !!current && current.pid === process.pid;
     if (
       current &&
-      current.pid !== process.pid &&
+      !mine &&
       now - (current.at || 0) < LOCK_STALE_MS &&
-      this._alive(current.pid)
+      this._alive(current.pid) &&
+      !this._outranks(current, now)
     ) {
       this.held = false;
       return false;
     }
+    // A new holder gets the full time to connect.
+    if (!mine && this.offlineSince) this.offlineSince = now;
     try {
       fs.mkdirSync(path.dirname(this.file), { recursive: true });
-      fs.writeFileSync(this.file, JSON.stringify({ pid: process.pid, at: now }));
+      fs.writeFileSync(
+        this.file,
+        JSON.stringify({
+          pid: process.pid,
+          at: now,
+          client: this.client,
+          version: this.version,
+          offlineSince: this.offlineSince,
+        })
+      );
       this.held = true;
     } catch {
       // Unwritable home: run without coordination rather than not at all.
@@ -184,7 +235,12 @@ class CcamAgent extends EventEmitter {
     this.backoffMs = 1000;
     this.connectTimeoutMs = opts.connectTimeoutMs || CONNECT_TIMEOUT_MS;
     this.stopped = true;
-    this.lock = new MachineLock(this.identity.claudeHome);
+    /** What hosts the agent: `vscode` (extension) or `cli`; versions differ. */
+    this.client = opts.client === "vscode" ? "vscode" : "cli";
+    this.lock = new MachineLock(this.identity.claudeHome, {
+      client: this.client,
+      version: this.version,
+    });
     // Agent Config operations read CLAUDE_HOME through claude-home.js.
     if (opts.claudeHome && opts.exportClaudeHome !== false) {
       process.env.CLAUDE_HOME = this.identity.claudeHome;
@@ -224,6 +280,7 @@ class CcamAgent extends EventEmitter {
 
   _setState(state, error = null) {
     this.state = state;
+    this.lock.setOnline(state === "online");
     if (error !== undefined) this.lastError = error;
     this.emit("status", this.status());
   }
@@ -319,6 +376,7 @@ class CcamAgent extends EventEmitter {
       this._send({
         type: "hello",
         agent_version: this.version,
+        client: this.client,
         machine: {
           id: this.identity.id,
           hostname: this.identity.hostname,

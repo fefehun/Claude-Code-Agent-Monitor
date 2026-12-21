@@ -31,6 +31,15 @@ function agent() {
   return a;
 }
 
+/** The lock of another live, connected agent of the same kind. */
+const holder = (over = {}) => ({
+  pid: process.ppid,
+  at: Date.now(),
+  client: "cli",
+  version: "1.9.0",
+  offlineSince: null,
+  ...over,
+});
 const tick = (a) => a.lockTimer._onTimeout();
 const readLock = (a) => JSON.parse(fs.readFileSync(a.lock.file, "utf8"));
 
@@ -50,7 +59,7 @@ describe("agent machine lock", () => {
     const a = agent();
     assert.equal(a.lock.tryAcquire(), true);
     // Another window's agent (a live process) took the lock over.
-    fs.writeFileSync(a.lock.file, JSON.stringify({ pid: process.ppid, at: Date.now() }));
+    fs.writeFileSync(a.lock.file, JSON.stringify(holder({ version: a.version })));
     let closed = null;
     a.ws = { readyState: WebSocket.OPEN, close: (code, reason) => (closed = [code, reason]) };
     a._startLockHeartbeat();
@@ -59,6 +68,44 @@ describe("agent machine lock", () => {
     assert.deepEqual(closed, [1000, "standby"]);
     assert.equal(readLock(a).pid, process.ppid, "the other agent keeps its lock");
     a.ws = null;
+    a.stop();
+  });
+
+  it("replaces an older build or a holder stuck offline, never a healthy equal or newer one", () => {
+    const a = agent();
+    a.lock.version = "1.9.0";
+    const minutesAgo = (n) => Date.now() - n * 60_000;
+    for (const [other, takes] of [
+      [{ pid: process.ppid, at: Date.now() }, true], // before 1.9.0: no version
+      [holder({ version: "1.8.10" }), true],
+      [holder(), false],
+      [holder({ version: "1.10.0" }), false],
+      [holder({ offlineSince: minutesAgo(1) }), false],
+      [holder({ offlineSince: minutesAgo(2) }), true],
+      [holder({ version: "1.10.0", offlineSince: minutesAgo(2) }), true],
+      // The extension's and the CLI's version numbers are unrelated.
+      [holder({ client: "vscode", version: "1.0.0" }), false],
+    ]) {
+      fs.mkdirSync(path.dirname(a.lock.file), { recursive: true });
+      fs.writeFileSync(a.lock.file, JSON.stringify(other));
+      assert.equal(a.lock.tryAcquire(), takes, JSON.stringify(other));
+      assert.equal(readLock(a).pid, takes ? process.pid : process.ppid);
+    }
+    a.stop();
+  });
+
+  it("tells others in the lock since when it has been offline", () => {
+    const a = agent();
+    a.lock.offlineSince = Date.now() - 600_000;
+    assert.equal(a.lock.tryAcquire(), true);
+    const since = readLock(a).offlineSince;
+    assert.ok(Date.now() - since < 2000, "a new holder gets the full time to connect");
+    a._setState("connecting");
+    a.lock.tryAcquire();
+    assert.equal(readLock(a).offlineSince, since, "retries do not restart the clock");
+    a._setState("online");
+    a.lock.tryAcquire();
+    assert.equal(readLock(a).offlineSince, null);
     a.stop();
   });
 

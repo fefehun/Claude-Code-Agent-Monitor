@@ -674,6 +674,8 @@
     "hooksOnly": "Chỉ có hook — chưa có agent",
     "revoked": "Đã thu hồi",
     "agentVersion": "agent {{version}}",
+    "extensionVersion": "Tiện ích {{version}}",
+    "extensionOld": "Tiện ích cũ hơn 1.9.0",
     "lastSeen": "Lần cuối thấy {{time}}",
     "lastHook": "Hook gần nhất {{time}}",
     "liveProcesses_one": "{{count}} tiến trình claude đang chạy",

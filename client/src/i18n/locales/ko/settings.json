@@ -674,6 +674,8 @@
     "hooksOnly": "훅만 연결됨 — agent 없음",
     "revoked": "해지됨",
     "agentVersion": "agent {{version}}",
+    "extensionVersion": "확장 {{version}}",
+    "extensionOld": "1.9.0 이전 확장",
     "lastSeen": "마지막 접속 {{time}}",
     "lastHook": "마지막 훅 {{time}}",
     "liveProcesses_one": "실행 중인 claude 프로세스 {{count}}개",

@@ -2378,7 +2378,13 @@ export interface Machine {
   projects_dir: string | null;
   agent_version: string | null;
   /** What the agent itself allows (its local opt-in). */
-  capabilities: { write?: boolean; run?: boolean; census?: boolean };
+  capabilities: {
+    write?: boolean;
+    run?: boolean;
+    census?: boolean;
+    /** Whose version `agent_version` is; absent before extension 1.9.0. */
+    client?: "vscode" | "cli";
+  };
   /** Dashboard-side permission for Agent Config writes on this machine. */
   allow_write: boolean;
   /** Dashboard-side permission for Run page launches on this machine. */

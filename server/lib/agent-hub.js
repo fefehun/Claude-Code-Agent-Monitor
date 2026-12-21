@@ -480,6 +480,8 @@ function validHello(msg) {
       write: caps.write === true,
       run: caps.run === true,
       census: caps.census === true,
+      // Whose version agent_version is (absent before extension 1.9.0).
+      ...(["vscode", "cli"].includes(msg.client) ? { client: msg.client } : {}),
     },
   };
 }

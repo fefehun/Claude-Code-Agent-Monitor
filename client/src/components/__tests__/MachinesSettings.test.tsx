@@ -64,6 +64,8 @@
  *   or update the test with rationale.
  * - `shows the empty state` — executable behavior named by this suite; preserve the observable
  *   contract or update the test with rationale.
+ * - `shows which extension version a machine runs` — executable behavior named by this suite;
+ *   preserve the observable contract or update the test with rationale.
  * - `toggles the dashboard-side run permission` — executable behavior named by this suite; preserve
  *   the observable contract or update the test with rationale.
  *
@@ -187,6 +189,21 @@ describe("MachinesSettings", () => {
     expect(screen.getByText("2 live claude processes")).toBeInTheDocument();
     expect(screen.getByText(/The agent itself does not allow writes/)).toBeInTheDocument();
     expect(screen.getByText("The agent allows runs on this machine.")).toBeInTheDocument();
+  });
+
+  it("shows which extension version a machine runs", async () => {
+    const caps = { write: false, run: true, census: true };
+    list.mockResolvedValue({
+      machines: [
+        machine({ id: "a", agent_version: "1.9.0", capabilities: { ...caps, client: "vscode" } }),
+        machine({ id: "b", agent_version: "2.5.1", capabilities: { ...caps, client: "cli" } }),
+        machine({ id: "c", agent_version: "2.5.1", capabilities: caps }),
+      ],
+    });
+    render(<MachinesSettings />);
+    expect(await screen.findByText("Extension 1.9.0")).toBeTruthy();
+    expect(screen.getByText("agent 2.5.1")).toBeTruthy();
+    expect(screen.getByText("Extension older than 1.9.0")).toBeTruthy();
   });
 
   it("toggles the dashboard-side run permission", async () => {

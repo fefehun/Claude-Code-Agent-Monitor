@@ -674,6 +674,8 @@
     "hooksOnly": "仅钩子 — 尚无 agent",
     "revoked": "已吊销",
     "agentVersion": "agent {{version}}",
+    "extensionVersion": "扩展 {{version}}",
+    "extensionOld": "扩展版本低于 1.9.0",
     "lastSeen": "最后在线 {{time}}",
     "lastHook": "最后一次钩子 {{time}}",
     "liveProcesses_one": "{{count}} 个运行中的 claude 进程",

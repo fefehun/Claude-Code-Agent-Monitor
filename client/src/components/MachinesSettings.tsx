@@ -363,11 +363,17 @@ export function MachinesSettings() {
                     <div className="text-[10px] text-gray-600 font-mono mt-0.5 truncate">
                       {m.id}
                       {m.platform ? ` · ${m.platform}` : ""}
-                      {m.agent_version
-                        ? ` · ${t("machines.agentVersion", { version: m.agent_version })}`
-                        : ""}
                     </div>
                     <div className="text-[11px] text-gray-500 mt-1 flex flex-wrap gap-x-3">
+                      {m.agent_version && (
+                        <span>
+                          {m.capabilities.client === "vscode"
+                            ? t("machines.extensionVersion", { version: m.agent_version })
+                            : m.capabilities.client === "cli"
+                              ? t("machines.agentVersion", { version: m.agent_version })
+                              : t("machines.extensionOld")}
+                        </span>
+                      )}
                       {m.last_seen_at && !m.online && (
                         <span>{t("machines.lastSeen", { time: timeAgo(m.last_seen_at) })}</span>
                       )}

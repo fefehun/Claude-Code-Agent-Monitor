@@ -133,6 +133,11 @@ for the closed window); after 30 s it gives the machine up to a window that is
 still open. With no window open, the machine is offline after a dashboard restart
 until you open one.
 
+After an update, reload one window: the newest extension version takes the machine
+over from older ones by itself, also from one stuck in the background. Between
+equal versions a window takes over only when the other has been offline for 90 s.
+**Settings → Machines** on the dashboard shows the version each machine runs.
+
 **Messages from the dashboard.** Sessions listed in
 `remoteInput.sessions` get a message field in the dashboard's Conversation tab.
 The extension finds the VS Code terminal the session runs in (in any window of
