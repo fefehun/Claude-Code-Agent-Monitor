@@ -16,6 +16,8 @@ process.env.DASHBOARD_DB_PATH = path.join(ROOT, "dashboard.db");
 process.env.DASHBOARD_CODEX_HOME = path.join(ROOT, "codex");
 
 const { createApp, startServer } = require("../index");
+// Every request reads the current data (no minute-long result reuse).
+require("../lib/workflow-intelligence-reader").setMaxAgeMs(0);
 const { db } = require("../db");
 const { ingestCodexTranscript } = require("../lib/codex-ingest");
 

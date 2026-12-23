@@ -22,6 +22,8 @@ process.env.DASHBOARD_DB_PATH = TEST_DB;
 process.env.DASHBOARD_LIVENESS_PROBE = "0";
 
 const { createApp, startServer } = require("../index");
+// Every request reads the current data (no minute-long result reuse).
+require("../lib/workflow-intelligence-reader").setMaxAgeMs(0);
 const { db, stmts } = require("../db");
 
 let server;

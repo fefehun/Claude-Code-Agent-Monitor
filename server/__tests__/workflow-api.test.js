@@ -17,6 +17,8 @@ const TEST_DB = path.join(os.tmpdir(), `dashboard-wfapi-test-${Date.now()}-${pro
 process.env.DASHBOARD_DB_PATH = TEST_DB;
 
 const { createApp, startServer } = require("../index");
+// Every request reads the current data (no minute-long result reuse).
+require("../lib/workflow-intelligence-reader").setMaxAgeMs(0);
 const { db } = require("../db");
 
 let server;
